@@ -1,0 +1,589 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Cpu,
+  ListFilter,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+  XCircle,
+  Zap,
+} from 'lucide-react';
+import { api, type ProviderRow } from '../../api/client';
+import { confirmDialog } from '../../store/useDialogStore';
+
+const QUICK_PRESETS = [
+  { label: 'OpenAI', base_url: 'https://api.openai.com/v1', model: 'gpt-4o-mini', type: 'llm' },
+  { label: 'OpenRouter', base_url: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini', type: 'llm' },
+  { label: 'Ollama (Local)', base_url: 'http://localhost:11434/v1', model: 'llama3.1:8b', type: 'llm' },
+  { label: 'DeepInfra', base_url: 'https://api.deepinfra.com/v1/openai', model: 'meta-llama/Llama-3.3-70B-Instruct', type: 'llm' },
+  { label: 'OpenAI Embeddings', base_url: 'https://api.openai.com/v1', model: 'text-embedding-3-small', type: 'embedding' },
+  { label: 'Ollama Embeddings', base_url: 'http://localhost:11434/v1', model: 'nomic-embed-text', type: 'embedding' },
+];
+
+interface FetchModelsResp {
+  ok: boolean;
+  models: string[];
+  message: string;
+}
+
+interface ModelSelectorFieldProps {
+  model: string;
+  onChangeModel: (value: string) => void;
+  canFetch: boolean;
+  disabledHint?: string;
+  onFetchModels: () => Promise<FetchModelsResp>;
+  resetKey: string;
+}
+
+const ModelSelectorField: React.FC<ModelSelectorFieldProps> = ({
+  model,
+  onChangeModel,
+  canFetch,
+  disabledHint,
+  onFetchModels,
+  resetKey,
+}) => {
+  const [fetching, setFetching] = useState(false);
+  const [availableModels, setAvailableModels] = useState<string[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [notice, setNotice] = useState<{ tone: 'success' | 'empty' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    setAvailableModels([]);
+    setPickerOpen(false);
+    setSearch('');
+    setNotice(null);
+  }, [resetKey]);
+
+  const filteredModels = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return availableModels;
+    return availableModels.filter((m) => m.toLowerCase().includes(q));
+  }, [availableModels, search]);
+
+  const handleFetch = async () => {
+    if (!canFetch || fetching) return;
+    setFetching(true);
+    setNotice(null);
+    setSearch('');
+    try {
+      const data = await onFetchModels();
+      const list = Array.isArray(data?.models) ? data.models : [];
+      setAvailableModels(list);
+      if (list.length > 0) {
+        setPickerOpen(true);
+        setNotice({
+          tone: 'success',
+          text: data.message || `Found ${list.length} available models`,
+        });
+      } else if (data?.ok) {
+        setPickerOpen(false);
+        setNotice({
+          tone: 'empty',
+          text: data.message || 'No models returned. You can enter a model name manually.',
+        });
+      } else {
+        setPickerOpen(false);
+        setNotice({
+          tone: 'error',
+          text: data?.message || 'Could not load models. You can enter a model name manually.',
+        });
+      }
+    } catch {
+      setAvailableModels([]);
+      setPickerOpen(false);
+      setNotice({
+        tone: 'error',
+        text: 'Failed to reach backend while fetching models. You can still type a model name manually.',
+      });
+    } finally {
+      setFetching(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <label className="block text-xs font-medium text-[#54514B]">Model Name</label>
+        {!canFetch && disabledHint && <span className="text-[11px] text-[#9B958C]">{disabledHint}</span>}
+      </div>
+
+      <div className="flex flex-col sm:flex-row gap-2">
+        <input
+          required
+          value={model}
+          onChange={(e) => onChangeModel(e.target.value)}
+          placeholder="e.g. gpt-4o-mini"
+          className="flex-1 rounded-2xl border border-[#E5DFD5] bg-[#FAF8F4] focus:bg-white focus:border-[#F7945E] focus:outline-none px-3.5 py-2 text-sm font-mono text-[#1E1D1B]"
+        />
+        <button
+          type="button"
+          disabled={!canFetch || fetching}
+          onClick={() => {
+            if (availableModels.length > 0 && !pickerOpen) {
+              setPickerOpen(true);
+            } else {
+              void handleFetch();
+            }
+          }}
+          title={
+            canFetch
+              ? 'Query provider /models endpoint and pick from available models'
+              : disabledHint || 'Enter provider details to enable model selection'
+          }
+          className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-2xl text-xs font-semibold transition-all shrink-0 ${
+            canFetch && !fetching
+              ? 'bg-[#FFF4ED] hover:bg-[#F7945E] text-[#D4622A] hover:text-white border border-[#F7C5A5] hover:border-[#F7945E] shadow-sm cursor-pointer'
+              : 'bg-[#F2EFE8] text-[#A8A298] border border-[#E8E2D7] cursor-not-allowed'
+          }`}
+        >
+          {fetching ? (
+            <>
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              Loading…
+            </>
+          ) : (
+            <>
+              <ListFilter className="w-3.5 h-3.5" />
+              Select Model
+              {availableModels.length > 0 && (
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${pickerOpen ? 'rotate-180' : ''}`} />
+              )}
+            </>
+          )}
+        </button>
+      </div>
+
+      {notice && (
+        <div
+          className={`flex items-start gap-2 rounded-2xl px-3 py-2 text-xs ${
+            notice.tone === 'success'
+              ? 'bg-[#FFF4ED] text-[#B8521E] border border-[#FADAC5]'
+              : notice.tone === 'empty'
+              ? 'bg-[#F7F5F0] text-[#6E6A63] border border-[#E5DFD5]'
+              : 'bg-rose-50 text-rose-700 border border-rose-200'
+          }`}
+        >
+          {notice.tone === 'success' ? (
+            <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[#E57A42]" />
+          ) : (
+            <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+          )}
+          <span className="leading-relaxed">{notice.text}</span>
+        </div>
+      )}
+
+      {pickerOpen && availableModels.length > 0 && (
+        <div className="rounded-2xl border border-[#EAE4DA] bg-[#FAF8F4] p-2.5 space-y-2 shadow-inner">
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="w-3.5 h-3.5 text-[#8A857C] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={`Search ${availableModels.length} models…`}
+                className="w-full rounded-xl border border-[#E5DFD5] bg-white pl-8 pr-3 py-1.5 text-xs text-[#1E1D1B] focus:border-[#F7945E] focus:outline-none"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleFetch()}
+              disabled={fetching}
+              className="px-2.5 py-1.5 rounded-xl bg-white border border-[#E5DFD5] hover:border-[#F7945E] text-[11px] font-medium text-[#54514B] hover:text-[#D4622A]"
+              title="Refresh models list"
+            >
+              Refresh
+            </button>
+            <button
+              type="button"
+              onClick={() => setPickerOpen(false)}
+              className="p-1.5 rounded-xl hover:bg-[#EFEAE0] text-[#6E6A63]"
+              title="Close model list"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="max-h-48 overflow-y-auto space-y-1 pr-0.5">
+            {filteredModels.length === 0 ? (
+              <div className="py-4 text-center text-xs text-[#8A857C]">
+                No models match "{search}". You can still type any model manually above.
+              </div>
+            ) : (
+              filteredModels.map((m) => {
+                const selected = m === model.trim();
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => {
+                      onChangeModel(m);
+                      setPickerOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left text-xs font-mono transition-colors ${
+                      selected
+                        ? 'bg-[#FFF4ED] text-[#C85A22] border border-[#F7C5A5] font-semibold'
+                        : 'bg-white hover:bg-[#F2EFE8] text-[#1E1D1B] border border-transparent'
+                    }`}
+                  >
+                    <span className="truncate">{m}</span>
+                    {selected && <Check className="w-3.5 h-3.5 text-[#E57A42] shrink-0" />}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const ProvidersPage: React.FC = () => {
+  const [providers, setProviders] = useState<ProviderRow[]>([]);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [pluginType, setPluginType] = useState<'llm' | 'embedding'>('llm');
+  const [baseUrl, setBaseUrl] = useState('https://api.openai.com/v1');
+  const [model, setModel] = useState('gpt-4o-mini');
+  const [apiKey, setApiKey] = useState('');
+  const [testResults, setTestResults] = useState<Record<string, { ok: boolean; message: string }>>({});
+
+  // Change-model modal state for existing providers
+  const [editingProvider, setEditingProvider] = useState<ProviderRow | null>(null);
+  const [editModel, setEditModel] = useState('');
+  const [savingModel, setSavingModel] = useState(false);
+
+  const canFetchCreateModels = baseUrl.trim().length > 0 && apiKey.trim().length > 0;
+
+  const refresh = async () => {
+    const res = await api.get<ProviderRow[]>('/api/v1/providers');
+    setProviders(res.data);
+  };
+
+  useEffect(() => {
+    void refresh();
+  }, []);
+
+  const createProvider = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await api.post('/api/v1/providers', {
+      name,
+      plugin_type: pluginType,
+      plugin_subtype: pluginType === 'llm' ? 'openai_provider' : 'openai_embeddings_provider',
+      config: { base_url: baseUrl.trim(), model: model.trim(), api_key: apiKey },
+    });
+    setModalOpen(false);
+    setName('');
+    setApiKey('');
+    await refresh();
+  };
+
+  const openChangeModel = (p: ProviderRow) => {
+    setEditingProvider(p);
+    setEditModel(String(p.config?.model || ''));
+  };
+
+  const saveModelChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingProvider || !editModel.trim() || savingModel) return;
+    setSavingModel(true);
+    try {
+      await api.put(`/api/v1/providers/${editingProvider.id}`, {
+        config: { model: editModel.trim() },
+      });
+      setTestResults((prev) => {
+        const next = { ...prev };
+        delete next[editingProvider.id];
+        return next;
+      });
+      setEditingProvider(null);
+      await refresh();
+    } finally {
+      setSavingModel(false);
+    }
+  };
+
+  const testProvider = async (id: string) => {
+    setTestResults((r) => ({ ...r, [id]: { ok: true, message: 'Testing…' } }));
+    const res = await api.post(`/api/v1/providers/${id}/test`);
+    setTestResults((r) => ({ ...r, [id]: { ok: res.data.ok, message: res.data.message } }));
+  };
+
+  const remove = async (id: string) => {
+    const ok = await confirmDialog({
+      title: 'Delete Provider?',
+      message: 'Are you sure you want to remove this upstream provider? Pipeline nodes using it will need another provider assigned.',
+      confirmLabel: 'Delete Provider',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    await api.delete(`/api/v1/providers/${id}`);
+    await refresh();
+  };
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-5 sm:space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1E1D1B]">Providers</h1>
+          <p className="text-xs sm:text-sm text-[#6E6A63] mt-1">
+            Configure upstream OpenAI-compatible LLM and Embedding providers. Pair any two as Primary + Failover on pipeline nodes.
+          </p>
+        </div>
+        <button
+          onClick={() => setModalOpen(true)}
+          className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#21201E] hover:bg-[#33312E] text-sm font-medium text-white shadow-sm transition-colors w-full sm:w-auto"
+        >
+          <Plus className="w-4 h-4" /> Add Provider
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {providers.map((p) => {
+          const tr = testResults[p.id];
+          return (
+            <div
+              key={p.id}
+              className="rounded-3xl border border-[#EAE4DA] bg-white p-5 space-y-3 shadow-[0_6px_22px_rgba(30,29,27,0.04)]"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-2xl bg-[#FFF4ED] text-[#E57A42] flex items-center justify-center shrink-0">
+                    <Cpu className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-semibold text-sm text-[#1E1D1B] truncate">{p.name}</div>
+                    <div className="text-[11px] font-mono text-[#6E6A63] truncate">{p.config?.model}</div>
+                  </div>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#F2EFE8] text-[10px] font-semibold uppercase tracking-wider text-[#6E6A63] shrink-0">
+                  {p.plugin_type}
+                </span>
+              </div>
+              <div className="text-xs font-mono text-[#8A857C] truncate">{p.config?.base_url}</div>
+              {tr && (
+                <div className={`flex items-center gap-1.5 text-xs ${tr.ok ? 'text-emerald-700' : 'text-rose-600'}`}>
+                  {tr.ok ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> : <XCircle className="w-3.5 h-3.5 shrink-0" />}
+                  <span className="truncate">{tr.message}</span>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[#F0EBE1]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    onClick={() => testProvider(p.id)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F7F5F0] hover:bg-[#EFEAE0] text-xs font-medium text-[#1E1D1B] transition-colors"
+                  >
+                    <Zap className="w-3.5 h-3.5 text-[#E57A42]" /> Test Connection
+                  </button>
+                  <button
+                    onClick={() => openChangeModel(p)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFF4ED] hover:bg-[#F7945E] text-xs font-medium text-[#D4622A] hover:text-white border border-[#FADAC5] hover:border-[#F7945E] transition-colors"
+                  >
+                    <Pencil className="w-3 h-3" /> Change Model
+                  </button>
+                </div>
+                <button
+                  onClick={() => remove(p.id)}
+                  className="p-2 rounded-full hover:bg-rose-50 text-[#9B958C] hover:text-rose-600 transition-colors shrink-0"
+                  title="Delete provider"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Add Provider Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 bg-[#1E1D1B]/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4">
+          <form
+            onSubmit={createProvider}
+            className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-3xl border border-[#EAE4DA] bg-white p-5 sm:p-6 space-y-4 shadow-[0_24px_60px_rgba(30,29,27,0.18)]"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-[#1E1D1B]">Add Upstream Provider</h2>
+                <p className="text-xs text-[#6E6A63] mt-0.5">Choose a preset or enter any OpenAI-compatible endpoint.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="p-1.5 rounded-full hover:bg-[#F2EFE8] text-[#6E6A63]"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_PRESETS.map((pr) => (
+                <button
+                  key={pr.label}
+                  type="button"
+                  onClick={() => {
+                    setName(pr.label);
+                    setPluginType(pr.type as 'llm' | 'embedding');
+                    setBaseUrl(pr.base_url);
+                    setModel(pr.model);
+                  }}
+                  className="px-3 py-1 rounded-full bg-[#F7F5F0] hover:bg-[#FFF4ED] hover:border-[#F7945E] hover:text-[#D4622A] border border-[#E5DFD5] text-xs font-medium text-[#3F3D39] transition-colors"
+                >
+                  {pr.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#54514B] mb-1">Display Name</label>
+                <input
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="OpenAI Primary"
+                  className="w-full rounded-2xl border border-[#E5DFD5] bg-[#FAF8F4] focus:bg-white focus:border-[#F7945E] focus:outline-none px-3.5 py-2 text-sm text-[#1E1D1B]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#54514B] mb-1">Capability</label>
+                <select
+                  value={pluginType}
+                  onChange={(e) => setPluginType(e.target.value as 'llm' | 'embedding')}
+                  className="w-full rounded-2xl border border-[#E5DFD5] bg-[#FAF8F4] focus:bg-white focus:border-[#F7945E] focus:outline-none px-3.5 py-2 text-sm text-[#1E1D1B]"
+                >
+                  <option value="llm">LLM (Chat Completions)</option>
+                  <option value="embedding">Embeddings</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#54514B] mb-1">Base URL</label>
+              <input
+                required
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                placeholder="https://api.openai.com/v1"
+                className="w-full rounded-2xl border border-[#E5DFD5] bg-[#FAF8F4] focus:bg-white focus:border-[#F7945E] focus:outline-none px-3.5 py-2 text-sm font-mono text-[#1E1D1B]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#54514B] mb-1">API Key</label>
+              <input
+                type="password"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder="sk-..."
+                className="w-full rounded-2xl border border-[#E5DFD5] bg-[#FAF8F4] focus:bg-white focus:border-[#F7945E] focus:outline-none px-3.5 py-2 text-sm font-mono text-[#1E1D1B]"
+              />
+            </div>
+
+            <ModelSelectorField
+              model={model}
+              onChangeModel={setModel}
+              canFetch={canFetchCreateModels}
+              disabledHint="Add Base URL & API Key to browse models"
+              resetKey={`create:${baseUrl}:${apiKey}`}
+              onFetchModels={async () => {
+                const res = await api.post<FetchModelsResp>('/api/v1/providers/fetch-models', {
+                  base_url: baseUrl.trim(),
+                  api_key: apiKey.trim(),
+                });
+                return res.data;
+              }}
+            />
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-[#F0EBE1]">
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="px-4 py-2 rounded-full text-sm font-medium text-[#6E6A63] hover:bg-[#F2EFE8] transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2 rounded-full bg-[#21201E] hover:bg-[#33312E] text-sm font-medium text-white shadow-sm transition-colors"
+              >
+                Save Provider
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Change Model Modal (Existing Provider) */}
+      {editingProvider && (
+        <div className="fixed inset-0 z-50 bg-[#1E1D1B]/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4">
+          <form
+            onSubmit={saveModelChange}
+            className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-3xl border border-[#EAE4DA] bg-white p-5 sm:p-6 space-y-4 shadow-[0_24px_60px_rgba(30,29,27,0.18)]"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-bold text-[#1E1D1B] truncate">Change Model</h2>
+                  <span className="px-2 py-0.5 rounded-full bg-[#F2EFE8] text-[10px] font-semibold uppercase tracking-wider text-[#6E6A63]">
+                    {editingProvider.plugin_type}
+                  </span>
+                </div>
+                <p className="text-xs text-[#6E6A63] mt-0.5 truncate">
+                  {editingProvider.name} · <span className="font-mono">{editingProvider.config?.base_url}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingProvider(null)}
+                className="p-1.5 rounded-full hover:bg-[#F2EFE8] text-[#6E6A63] shrink-0"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <ModelSelectorField
+              model={editModel}
+              onChangeModel={setEditModel}
+              canFetch={true}
+              resetKey={`edit:${editingProvider.id}`}
+              onFetchModels={async () => {
+                const res = await api.post<FetchModelsResp>(`/api/v1/providers/${editingProvider.id}/fetch-models`);
+                return res.data;
+              }}
+            />
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-[#F0EBE1]">
+              <button
+                type="button"
+                onClick={() => setEditingProvider(null)}
+                className="px-4 py-2 rounded-full text-sm font-medium text-[#6E6A63] hover:bg-[#F2EFE8] transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!editModel.trim() || savingModel}
+                className="px-5 py-2 rounded-full bg-[#21201E] hover:bg-[#33312E] disabled:opacity-50 text-sm font-medium text-white shadow-sm transition-colors"
+              >
+                {savingModel ? 'Saving…' : 'Save Model'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

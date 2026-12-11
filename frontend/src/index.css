@@ -1,0 +1,178 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  height: 100%;
+  background-color: #F7F5F0;
+  color: #1E1D1B;
+}
+
+body {
+  font-family: "Plus Jakarta Sans", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Warm cream React Flow canvas & controls */
+.react-flow__pane {
+  background-color: #F7F5F0;
+}
+.react-flow__controls {
+  border-radius: 14px !important;
+  overflow: hidden;
+  box-shadow: 0 6px 20px -8px rgba(30, 29, 27, 0.12) !important;
+  border: 1px solid #EAE4DA !important;
+}
+.react-flow__controls button {
+  background-color: #FFFFFF !important;
+  color: #1E1D1B !important;
+  border-color: #EAE4DA !important;
+}
+.react-flow__controls button:hover {
+  background-color: #FFF4ED !important;
+  color: #E57A42 !important;
+}
+
+.safe-pb {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Prevent parent space-y-* utilities from pushing fixed inset-0 modal backdrops down */
+.fixed.inset-0 {
+  margin: 0 !important;
+}
+
+/* Subtle warm scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #DCD5C9;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #C7BEB0;
+}
+
+/* Warm Editorial Cream & Coral theme overrides for Studio management pages & DAG editor */
+.bg-slate-950,
+.bg-slate-950\/80,
+.bg-slate-950\/70,
+.bg-slate-950\/60 {
+  background-color: #F7F5F0 !important;
+}
+.bg-slate-900,
+.bg-slate-900\/95,
+.bg-slate-900\/90,
+.bg-slate-900\/80,
+.bg-slate-900\/70,
+.bg-slate-900\/60,
+.bg-slate-900\/50 {
+  background-color: #FFFFFF !important;
+}
+.bg-slate-800,
+.bg-slate-800\/80,
+.bg-slate-800\/70,
+.bg-slate-800\/60,
+.bg-slate-800\/50 {
+  background-color: #EFECE4 !important;
+}
+.hover\:bg-slate-800:hover,
+.hover\:bg-slate-800\/80:hover,
+.hover\:bg-slate-800\/70:hover,
+.hover\:bg-slate-800\/50:hover {
+  background-color: #EAE4DA !important;
+}
+.border-slate-800,
+.border-slate-800\/90,
+.border-slate-800\/80 {
+  border-color: #EAE4DA !important;
+}
+.border-slate-700,
+.border-slate-700\/80,
+.border-slate-600 {
+  border-color: #DDD6CA !important;
+}
+.text-slate-100,
+.text-slate-200 {
+  color: #1E1D1B !important;
+}
+.text-slate-300 {
+  color: #4F4B45 !important;
+}
+.text-slate-400 {
+  color: #6E6A63 !important;
+}
+.text-slate-500 {
+  color: #8E8980 !important;
+}
+.bg-indigo-600 {
+  background-color: #21201E !important;
+  color: #FFFFFF !important;
+}
+.hover\:bg-indigo-500:hover {
+  background-color: #353330 !important;
+}
+.bg-indigo-600\/20,
+.bg-indigo-500\/15,
+.bg-indigo-500\/10 {
+  background-color: #FFF4ED !important;
+}
+.text-indigo-400,
+.text-indigo-300,
+.text-indigo-200 {
+  color: #C85F28 !important;
+}
+.text-indigo-100 {
+  color: #1E1D1B !important;
+}
+.border-indigo-500,
+.border-indigo-500\/70,
+.border-indigo-500\/50,
+.border-indigo-500\/40,
+.focus\:border-indigo-500:focus {
+  border-color: #F7945E !important;
+}
+.text-emerald-400,
+.text-emerald-300 {
+  color: #236B42 !important;
+}
+.bg-emerald-500\/15,
+.bg-emerald-500\/10 {
+  background-color: #EAF6EF !important;
+}
+.border-emerald-500\/40,
+.border-emerald-500\/30 {
+  border-color: #BFE3CE !important;
+}
+.text-amber-400,
+.text-amber-300,
+.text-amber-200 {
+  color: #C85F28 !important;
+}
+.bg-amber-500\/15,
+.bg-amber-500\/10 {
+  background-color: #FFF4ED !important;
+}
+.border-amber-500\/40,
+.border-amber-500\/30 {
+  border-color: #FCCCA9 !important;
+}
+.text-rose-400,
+.text-rose-300 {
+  color: #C23B3B !important;
+}
+.bg-rose-500\/15,
+.bg-rose-500\/10 {
+  background-color: #FDECEC !important;
+}
+.border-rose-500\/40,
+.border-rose-500\/30 {
+  border-color: #F5C2C2 !important;
+}

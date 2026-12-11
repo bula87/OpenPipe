@@ -1,0 +1,1 @@
+"""Output Critic / Refiner plugin."""

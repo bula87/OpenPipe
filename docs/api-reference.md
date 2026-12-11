@@ -1,0 +1,111 @@
+# OpenAI-Compatible API Reference
+
+Every enabled pipeline with an **OpenAI API Input** node and an **OpenAI API Output** node is exposed as a standard OpenAI-compatible model at `/v1`.
+
+## Authentication
+
+All `/v1/*` endpoints require a Bearer API key created in **OpenPipe Studio → API Keys**:
+
+```http
+Authorization: Bearer op_live_...
+```
+
+- Keys are **fail-closed** (`ALLOW_OPEN_API_WITHOUT_KEYS=false` by default).
+- Keys can be restricted to a specific subset of pipelines (**Allowed Pipelines**). Unauthorized models return `403 model_not_allowed` and are hidden from `GET /v1/models`.
+
+---
+
+## Endpoints
+
+### `GET /v1/models`
+Lists all enabled pipelines accessible to the authenticated API key.
+
+```bash
+curl http://localhost:5173/v1/models \
+  -H "Authorization: Bearer op_live_YOUR_KEY"
+```
+
+Response:
+```json
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "spanish-teacher",
+      "object": "model",
+      "created": 1765400000,
+      "owned_by": "openpipe",
+      "description": "Spanish Tutor pipeline with CEFR progression",
+      "pipeline_id": "..."
+    }
+  ]
+}
+```
+
+### `GET /v1/models/{model_id}`
+Retrieves metadata for a single exposed pipeline slug. Returns `403` if the API key is not authorized for that model, or `404` if not found/disabled.
+
+---
+
+### `POST /v1/chat/completions`
+Executes the target pipeline and returns a standard OpenAI `chat.completion` JSON object (or Server-Sent Events stream when `"stream": true`).
+
+#### Request Headers
+| Header | Required | Description |
+| :--- | :---: | :--- |
+| `Authorization` | Yes | `Bearer op_live_...` |
+| `Content-Type` | Yes | `application/json` |
+| `X-Session-Id` | No | Stable conversation/session ID for Working Memory, Progression, and User Settings. Falls back to body `"user"` field, then `<model>:default`. |
+
+#### Session Isolation
+External sessions are automatically namespaced by the authenticated API key ID (`key_<key_prefix>:<session_id>`). Different API keys cannot read or modify each other's memory, progression, or Studio chat sessions—even if they send the same `X-Session-Id` or `"user"` value.
+
+#### Example: Python OpenAI SDK
+```python
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="http://localhost:5173/v1",
+    api_key="op_live_YOUR_KEY",
+)
+
+resp = client.chat.completions.create(
+    model="spanish-teacher",
+    user="student-42",  # maintains memory, user settings & progression across turns
+    messages=[{"role": "user", "content": "Hi! I'm a total beginner in Spanish."}],
+    stream=False,
+)
+print(resp.choices[0].message.content)
+```
+
+#### Example: `curl` with Streaming
+```bash
+curl -N http://localhost:5173/v1/chat/completions \
+  -H "Authorization: Bearer op_live_YOUR_KEY" \
+  -H "Content-Type: application/json" \
+  -H "X-Session-Id: student-42" \
+  -d '{
+    "model": "spanish-teacher",
+    "stream": true,
+    "messages": [
+      {"role": "user", "content": "Teach me basic greetings!"}
+    ]
+  }'
+```
+
+#### Interactive Exams & Quizzes over External API
+When a pipeline includes a **Progression Engine** node:
+- In **OpenPipe Studio Web Chat**, exams render as interactive UI cards (fill-in-the-blank, multiple choice, matching pairs, ordering).
+- Over the **External `/v1` API**, OpenPipe automatically formats pending exams as clean, numbered Markdown so any terminal, Discord bot, mobile app, or OpenAI-compatible UI can display and answer them conversationally.
+
+---
+
+## Response Headers & Limits
+
+| Header / Limit | Default | Description |
+| :--- | :--- | :--- |
+| `X-OpenPipe-Run-Id` | UUID | Execution trace ID (inspectable in **Runs & Traces**). |
+| Rate limit (`/v1/chat/completions`) | 60 req/min per key | Returns `429 Too Many Requests` with `Retry-After`. |
+| Rate limit (`/v1/models`) | 120 req/min per key | Returns `429 Too Many Requests` with `Retry-After`. |
+| Max request body size | 1 MB | Returns `413 Payload Too Large`. |
+| Max messages per request | 200 | Returns `400 Invalid Request`. |

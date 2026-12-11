@@ -1,0 +1,1055 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  Activity,
+  AlertTriangle,
+  ClipboardCheck,
+  Maximize2,
+  MessageSquare,
+  MessageSquarePlus,
+  PanelLeft,
+  Send,
+  Sparkles,
+  Trash2,
+  TrendingUp,
+} from 'lucide-react';
+import {
+  api,
+  type ChatSessionDetail,
+  type ChatSessionSummary,
+  type RunTrace,
+} from '../../api/client';
+import { ExamRunner } from '../../components/exam/ExamRunner';
+import { ExamResultCard } from '../../components/exam/ExamResultCard';
+import { MarkdownContent } from '../../components/MarkdownContent';
+import type { ExamResult, ProgressionApiResponse } from '../../components/exam/types';
+import { NewChatModal, type ExposedModel } from './NewChatModal';
+import { ProgressionPanel, hasActiveQuiz } from './ProgressionPanel';
+import { SessionSidebar } from './SessionSidebar';
+import { SessionSelectionView } from './SessionSelectionView';
+import { UserSettingsCard, type UserSettingsApiResponse } from './UserSettingsCard';
+import { confirmDialog } from '../../store/useDialogStore';
+import { type ChatMsg, parseOpenAISseLine } from './chatUtils';
+
+export { parseOpenAISseLine };
+
+export const PlaygroundPage: React.FC = () => {
+  const [params, setParams] = useSearchParams();
+  const [models, setModels] = useState<ExposedModel[]>([]);
+  const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(true);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(params.get('session') || null);
+
+  const [messages, setMessages] = useState<ChatMsg[]>([]);
+  const [input, setInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sendingLabel, setSendingLabel] = useState('Thinking…');
+
+  const [trace, setTrace] = useState<RunTrace | null>(null);
+  const [sessionState, setSessionState] = useState<Record<string, any> | null>(null);
+  const [progression, setProgression] = useState<ProgressionApiResponse | null>(null);
+  const [userSettings, setUserSettings] = useState<UserSettingsApiResponse | null>(null);
+  const [savingUserSettings, setSavingUserSettings] = useState(false);
+
+  // New Chat pipeline picker modal
+  const [newChatModalOpen, setNewChatModalOpen] = useState(false);
+  const [creatingChat, setCreatingChat] = useState(false);
+
+  // Responsive UI state
+  const [mobileTab, setMobileTab] = useState<'chat' | 'progress' | 'trace'>('chat');
+  const [desktopRightTab, setDesktopRightTab] = useState<'progress' | 'trace'>('progress');
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [examFullscreenOpen, setExamFullscreenOpen] = useState(false);
+
+  const endRef = useRef<HTMLDivElement | null>(null);
+  const rightPaneRef = useRef<HTMLDivElement | null>(null);
+  const lastSyncedSignatureRef = useRef<string>('');
+
+  const activeSession = sessions.find((s) => s.id === activeSessionId) || null;
+  const activeModelSlug = activeSession?.model_slug || '';
+  const activePipelineId =
+    activeSession?.pipeline_id || models.find((m) => m.id === activeModelSlug)?.pipeline_id || undefined;
+  const quizLive = hasActiveQuiz(progression);
+
+  const syncUrlSession = useCallback(
+    (sid: string | null) => {
+      if (sid) {
+        setParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.set('session', sid);
+            next.delete('model');
+            return next;
+          },
+          { replace: true },
+        );
+      } else {
+        setParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete('session');
+            next.delete('model');
+            return next;
+          },
+          { replace: true },
+        );
+      }
+    },
+    [setParams],
+  );
+
+  const loadModels = useCallback(async () => {
+    try {
+      const res = await fetch('/api/v1/chat-sessions/models');
+      if (!res.ok) return [] as ExposedModel[];
+      const body = await res.json();
+      const list: ExposedModel[] = body.data || [];
+      setModels(list);
+      return list;
+    } catch {
+      return [] as ExposedModel[];
+    }
+  }, []);
+
+  const loadSessionsList = useCallback(async () => {
+    try {
+      const res = await api.get<ChatSessionSummary[]>('/api/v1/chat-sessions');
+      const list = res.data || [];
+      setSessions(list);
+      return list;
+    } catch {
+      return [] as ChatSessionSummary[];
+    } finally {
+      setSessionsLoading(false);
+    }
+  }, []);
+
+  const fetchRuntimeInspector = useCallback(
+    async (pipelineId: string | undefined, sid: string | null, runId?: string) => {
+      if (!sid) return null;
+      try {
+        if (runId) {
+          const tRes = await api.get<RunTrace>(`/api/v1/runs/${runId}`);
+          setTrace(tRes.data);
+          pipelineId = tRes.data.pipeline_id || pipelineId;
+        }
+        if (pipelineId) {
+          const [sRes, pRes, usRes] = await Promise.all([
+            api.get<{ state: Record<string, any> }>('/api/v1/session-state', {
+              params: { pipeline_id: pipelineId, session_key: sid },
+            }),
+            api.get<ProgressionApiResponse>('/api/v1/progression', {
+              params: { pipeline_id: pipelineId, session_key: sid },
+            }),
+            api.get<UserSettingsApiResponse>('/api/v1/user-settings', {
+              params: { pipeline_id: pipelineId, session_key: sid },
+            }),
+          ]);
+          setSessionState(sRes.data.state || {});
+          setProgression(pRes.data);
+          setUserSettings(usRes.data);
+          return pRes.data;
+        }
+      } catch {
+        // ignore transient network errors
+      }
+      return null;
+    },
+    [],
+  );
+
+  const openSession = useCallback(
+    async (sid: string, modelList?: ExposedModel[], silent = false) => {
+      try {
+        const res = await api.get<ChatSessionDetail>(`/api/v1/chat-sessions/${sid}`);
+        const detail = res.data;
+        const msgList = detail.messages || [];
+        const sig = `${detail.id}:${msgList.length}:${detail.updated_at || ''}:${detail.progression_stage || ''}:${detail.progression_readiness ?? ''}:${detail.progression_phase || ''}`;
+
+        if (silent && sig === lastSyncedSignatureRef.current) {
+          return;
+        }
+        lastSyncedSignatureRef.current = sig;
+
+        setActiveSessionId(detail.id);
+        syncUrlSession(detail.id);
+        setMessages(
+          msgList.map((m) => ({
+            id: m.id,
+            role: m.role,
+            content: m.content,
+            runId: m.run_id || undefined,
+            examResult: (m.metadata_json?.exam_result as ExamResult | undefined) || null,
+          })),
+        );
+        const lastRun = [...msgList].reverse().find((m) => m.run_id)?.run_id || undefined;
+        const mlist = modelList || models;
+        const pid = detail.pipeline_id || mlist.find((m) => m.id === detail.model_slug)?.pipeline_id;
+        if (!silent) {
+          setTrace(null);
+          setDesktopRightTab('progress');
+        }
+        await fetchRuntimeInspector(pid, detail.id, lastRun);
+      } catch {
+        if (!silent) {
+          setActiveSessionId(null);
+          syncUrlSession(null);
+        }
+      }
+    },
+    [fetchRuntimeInspector, models, syncUrlSession],
+  );
+
+  const createNewChatForPipeline = useCallback(
+    async (model: ExposedModel) => {
+      if (creatingChat) return null;
+      setCreatingChat(true);
+      try {
+        const res = await api.post<ChatSessionSummary>('/api/v1/chat-sessions', {
+          model_slug: model.id,
+          pipeline_id: model.pipeline_id || null,
+          title: 'New Chat',
+        });
+        const created = res.data;
+        lastSyncedSignatureRef.current = `${created.id}:0:${created.updated_at || ''}:::`;
+        setSessions((prev) => [created, ...prev]);
+        setActiveSessionId(created.id);
+        syncUrlSession(created.id);
+        setMessages([]);
+        setTrace(null);
+        setSessionState(null);
+        setProgression(null);
+        setNewChatModalOpen(false);
+        setMobileDrawerOpen(false);
+        setMobileTab('chat');
+        if (model.pipeline_id) {
+          await fetchRuntimeInspector(model.pipeline_id, created.id);
+        }
+        return created;
+      } finally {
+        setCreatingChat(false);
+      }
+    },
+    [creatingChat, fetchRuntimeInspector, syncUrlSession],
+  );
+
+  // Initial boot: load models + saved sessions; open session ONLY if ?session= or ?model= is explicitly provided
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      const [mlist, slist] = await Promise.all([loadModels(), loadSessionsList()]);
+      if (!mounted) return;
+
+      const requestedModel = params.get('model');
+      if (requestedModel) {
+        const matched = mlist.find((m) => m.id === requestedModel) || { id: requestedModel };
+        await createNewChatForPipeline(matched);
+        return;
+      }
+
+      const requestedSession = params.get('session');
+      if (requestedSession && slist.some((s) => s.id === requestedSession)) {
+        await openSession(requestedSession, mlist);
+      } else {
+        setActiveSessionId(null);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Return to Session Selection Page when navigating back to /playground without ?session=
+  const urlSessionParam = params.get('session');
+  useEffect(() => {
+    if (!urlSessionParam && activeSessionId) {
+      setActiveSessionId(null);
+      setMessages([]);
+      setTrace(null);
+      setSessionState(null);
+      setProgression(null);
+      setExamFullscreenOpen(false);
+    }
+  }, [urlSessionParam, activeSessionId]);
+
+  // Always-on cross-device sync: focus, visibilitychange, and gentle 8s background poll when idle
+  useEffect(() => {
+    const syncNow = () => {
+      if (document.visibilityState !== 'visible' || sending || quizLive || newChatModalOpen) return;
+      void loadSessionsList();
+      if (activeSessionId) {
+        void openSession(activeSessionId, undefined, true);
+      }
+    };
+    window.addEventListener('focus', syncNow);
+    document.addEventListener('visibilitychange', syncNow);
+    const interval = window.setInterval(syncNow, 8000);
+    return () => {
+      window.removeEventListener('focus', syncNow);
+      document.removeEventListener('visibilitychange', syncNow);
+      window.clearInterval(interval);
+    };
+  }, [activeSessionId, loadSessionsList, newChatModalOpen, openSession, quizLive, sending]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length, quizLive]);
+
+  // Reset right-pane scroll position when switching between Progress and Trace tabs
+  useEffect(() => {
+    if (rightPaneRef.current) {
+      rightPaneRef.current.scrollTop = 0;
+    }
+  }, [mobileTab, desktopRightTab]);
+
+  const handleOpenNewChatModal = () => {
+    setMobileDrawerOpen(false);
+    void loadModels();
+    setNewChatModalOpen(true);
+  };
+
+  const handleSelectSession = (s: ChatSessionSummary) => {
+    setMobileDrawerOpen(false);
+    setMobileTab('chat');
+    void openSession(s.id);
+  };
+
+  const handleRenameSession = async (sid: string, title: string) => {
+    const res = await api.patch<ChatSessionSummary>(`/api/v1/chat-sessions/${sid}`, { title });
+    setSessions((prev) => prev.map((s) => (s.id === sid ? { ...s, title: res.data.title } : s)));
+  };
+
+  const handleTogglePin = async (s: ChatSessionSummary) => {
+    await api.patch(`/api/v1/chat-sessions/${s.id}`, { pinned: !s.pinned });
+    await loadSessionsList();
+  };
+
+  const handleDeleteSession = async (sid: string) => {
+    await api.delete(`/api/v1/chat-sessions/${sid}`);
+    const next = await loadSessionsList();
+    if (activeSessionId === sid) {
+      if (next.length > 0) {
+        await openSession(next[0].id);
+      } else {
+        setActiveSessionId(null);
+        syncUrlSession(null);
+        setMessages([]);
+        setTrace(null);
+        setSessionState(null);
+        setProgression(null);
+      }
+    }
+  };
+
+  const handleClearSession = async () => {
+    if (!activeSessionId) return;
+    const ok = await confirmDialog({
+      title: 'Clear Chat & Reset Progress?',
+      message: 'All messages, memory, preferences, and progression for this chat session will be cleared.',
+      confirmLabel: 'Clear & Reset',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    setMessages([]);
+    setTrace(null);
+    setSessionState(null);
+    setProgression(null);
+    await api.post(`/api/v1/chat-sessions/${activeSessionId}/clear`);
+    lastSyncedSignatureRef.current = '';
+    await loadSessionsList();
+    if (activePipelineId) await fetchRuntimeInspector(activePipelineId, activeSessionId);
+  };
+
+  const dispatchTurn = async (userText: string, displayUserText?: string) => {
+    if (!userText.trim() || !activeSessionId || !activeModelSlug || sending) return;
+
+    const sid = activeSessionId;
+    const pid = activePipelineId;
+    const cleanUserDisplay = displayUserText || userText;
+    const visibleHistory: ChatMsg[] = [...messages, { role: 'user', content: cleanUserDisplay }];
+    const apiHistory = [
+      ...messages.map((m) => ({ role: m.role, content: m.content })),
+      { role: 'user', content: userText },
+    ];
+    setMessages([...visibleHistory, { role: 'assistant', content: '' }]);
+    setSendingLabel(
+      userText.includes('[OPENPIPE_EXAM_SUBMISSION]')
+        ? 'Grading your answers & updating your plan…'
+        : /\b(welcome placement test|exercises|test me|take the exam)\b/i.test(userText)
+        ? 'Preparing your interactive quiz…'
+        : 'Thinking…',
+    );
+    setSending(true);
+    setMobileTab('chat');
+
+    let finalAssistantText = '';
+    let runId = '';
+
+    try {
+      const resp = await fetch('/api/v1/chat-sessions/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Session-Id': sid,
+          'X-OpenPipe-Trace': '1',
+          'X-OpenPipe-Client': 'web_ui',
+        },
+        body: JSON.stringify({
+          model: activeModelSlug,
+          user: sid,
+          stream: true,
+          messages: apiHistory,
+        }),
+      });
+
+      runId = resp.headers.get('X-OpenPipe-Run-Id') || '';
+
+      if (!resp.ok) {
+        const errJson = await resp.json().catch(() => ({ error: { message: `HTTP ${resp.status}` } }));
+        const errText = errJson?.error?.message || `HTTP ${resp.status}`;
+        finalAssistantText = `[Error]: ${errText}`;
+        setMessages([...visibleHistory, { role: 'assistant', content: finalAssistantText, runId }]);
+        return;
+      }
+
+      if (resp.body) {
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let acc = '';
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          for (const line of lines) {
+            const parsed = parseOpenAISseLine(line);
+            if (parsed.delta) {
+              acc += parsed.delta;
+              setMessages([...visibleHistory, { role: 'assistant', content: acc, runId }]);
+            }
+          }
+        }
+        finalAssistantText = acc;
+      } else {
+        const data = await resp.json();
+        finalAssistantText = data?.choices?.[0]?.message?.content || '';
+        setMessages([...visibleHistory, { role: 'assistant', content: finalAssistantText, runId }]);
+      }
+
+      // Fetch updated trace & progression state immediately
+      const updatedProg = await fetchRuntimeInspector(pid, sid, runId || undefined);
+      const lastEval = updatedProg?.state?.last_evaluation;
+      const gradedExamResult: ExamResult | null =
+        userText.includes('[OPENPIPE_EXAM_SUBMISSION]') &&
+        lastEval &&
+        (lastEval.type === 'exam' ||
+          lastEval.type === 'welcome_placement' ||
+          lastEval.type === 'step_test' ||
+          lastEval.type === 'step_check')
+          ? (lastEval as ExamResult)
+          : null;
+
+      if (gradedExamResult) {
+        setMessages([
+          ...visibleHistory,
+          { role: 'assistant', content: finalAssistantText, runId, examResult: gradedExamResult },
+        ]);
+      }
+
+      // Persist turn to database for cross-device sync
+      await api.post(`/api/v1/chat-sessions/${sid}/turns`, {
+        user_content: cleanUserDisplay,
+        assistant_content: finalAssistantText,
+        run_id: runId || null,
+        metadata_json: gradedExamResult ? { exam_result: gradedExamResult } : null,
+      });
+      await loadSessionsList();
+
+      // Background post-LLM updaters (working memory, session state, progression) settle ~1s later
+      if (runId) {
+        setTimeout(() => {
+          void fetchRuntimeInspector(pid, sid, runId);
+          void loadSessionsList();
+        }, 1200);
+      }
+    } catch (err: any) {
+      setMessages([...visibleHistory, { role: 'assistant', content: `[Network Error]: ${err?.message}` }]);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const sendMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!input.trim() || !activeSessionId || !activeModelSlug || sending) return;
+    const text = input.trim();
+    setInput('');
+    await dispatchTurn(text);
+  };
+
+  const handleSaveUserSettings = async (nextSettings: Record<string, any>) => {
+    if (!activePipelineId || !activeSessionId) return;
+    setSavingUserSettings(true);
+    try {
+      const res = await api.put<UserSettingsApiResponse>(
+        '/api/v1/user-settings',
+        { settings: nextSettings },
+        { params: { pipeline_id: activePipelineId, session_key: activeSessionId } },
+      );
+      setUserSettings(res.data);
+    } finally {
+      setSavingUserSettings(false);
+    }
+  };
+
+  const triggerProposeExam = async () => {
+    if (!activePipelineId || !activeSessionId) return;
+    const res = await api.post<ProgressionApiResponse>('/api/v1/progression/propose-test', {
+      pipeline_id: activePipelineId,
+      session_key: activeSessionId,
+    });
+    setProgression(res.data);
+  };
+
+  const progState = progression?.state;
+  const hasProgression = Boolean(progression?.enabled);
+  const activePlanStep = progState?.plan?.steps?.find((s) => s.index === progState.plan?.active_step_index);
+
+  // Auto-switch off Progress tab if the active pipeline has no Progression node
+  useEffect(() => {
+    if (!hasProgression) {
+      if (mobileTab === 'progress') setMobileTab('chat');
+      if (desktopRightTab === 'progress') setDesktopRightTab('trace');
+    }
+  }, [hasProgression, mobileTab, desktopRightTab]);
+
+  // Session Selection Page (when opening /playground without an active session)
+  if (!activeSessionId) {
+    return (
+      <SessionSelectionView
+        sessions={sessions}
+        sessionsLoading={sessionsLoading}
+        models={models}
+        newChatModalOpen={newChatModalOpen}
+        creatingChat={creatingChat}
+        onOpenNewChatModal={handleOpenNewChatModal}
+        onCloseNewChatModal={() => setNewChatModalOpen(false)}
+        onCreateChatForPipeline={(m) => void createNewChatForPipeline(m)}
+        onSelectSession={handleSelectSession}
+        onRenameSession={(id, title) => void handleRenameSession(id, title)}
+        onTogglePin={(s) => void handleTogglePin(s)}
+        onDeleteSession={(id) => void handleDeleteSession(id)}
+      />
+    );
+  }
+
+  return (
+    <div className="flex flex-col lg:flex-row h-full overflow-hidden relative">
+      {/* New Chat Pipeline Picker Modal */}
+      <NewChatModal
+        open={newChatModalOpen}
+        models={models}
+        creating={creatingChat}
+        onSelectPipeline={(m) => void createNewChatForPipeline(m)}
+        onClose={() => setNewChatModalOpen(false)}
+      />
+
+      {/* Desktop Left Saved Sessions Sidebar */}
+      {desktopSidebarOpen && (
+        <aside className="hidden lg:flex w-64 shrink-0 border-r border-[#EAE4DA] flex-col min-h-0">
+          <SessionSidebar
+            sessions={sessions}
+            activeSessionId={activeSessionId}
+            loading={sessionsLoading}
+            onSelect={handleSelectSession}
+            onCreateNew={handleOpenNewChatModal}
+            onRename={(sid, t) => void handleRenameSession(sid, t)}
+            onTogglePin={(s) => void handleTogglePin(s)}
+            onDelete={(sid) => void handleDeleteSession(sid)}
+          />
+        </aside>
+      )}
+
+      {/* Mobile Slide-Over Saved Sessions Drawer */}
+      {mobileDrawerOpen && (
+        <div className="lg:hidden fixed inset-0 z-40 flex">
+          <div className="w-[82vw] max-w-xs h-full border-r border-[#EAE4DA] shadow-2xl">
+            <SessionSidebar
+              sessions={sessions}
+              activeSessionId={activeSessionId}
+              loading={sessionsLoading}
+              onSelect={handleSelectSession}
+              onCreateNew={handleOpenNewChatModal}
+              onRename={(sid, t) => void handleRenameSession(sid, t)}
+              onTogglePin={(s) => void handleTogglePin(s)}
+              onDelete={(sid) => void handleDeleteSession(sid)}
+              onCloseMobile={() => setMobileDrawerOpen(false)}
+            />
+          </div>
+          <div className="flex-1 bg-[#1E1D1B]/40 backdrop-blur-[2px]" onClick={() => setMobileDrawerOpen(false)} />
+        </div>
+      )}
+
+      {/* Full-Screen Exam Sheet Overlay (for mobile or desktop 1-tap focus mode) */}
+      {examFullscreenOpen && quizLive && progState?.active_exam && (
+        <ExamRunner
+          exam={progState.active_exam}
+          disabled={sending}
+          initialFullscreen
+          onCloseFullscreen={() => setExamFullscreenOpen(false)}
+          onSubmit={(submissionMsg) => {
+            setExamFullscreenOpen(false);
+            const preview = submissionMsg.split('[OPENPIPE_EXAM_SUBMISSION]')[0].trim();
+            void dispatchTurn(submissionMsg, preview || 'Submitted exam answers');
+          }}
+          onCancel={() => {
+            setExamFullscreenOpen(false);
+            void dispatchTurn('Cancel exam');
+          }}
+        />
+      )}
+
+      {/* Mobile Tab Switcher: Chat | [Progress] | Trace */}
+      <div
+        className={`lg:hidden shrink-0 grid ${
+          hasProgression ? 'grid-cols-3' : 'grid-cols-2'
+        } border-b border-[#EAE4DA] bg-[#F7F5F0] px-3 py-2 gap-1.5`}
+      >
+        <button
+          onClick={() => setMobileTab('chat')}
+          className={`py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+            mobileTab === 'chat'
+              ? 'bg-[#21201E] text-white shadow-card'
+              : 'bg-white border border-[#EAE4DA] text-[#6E6A63]'
+          }`}
+        >
+          <MessageSquare className="w-3.5 h-3.5" />
+          Chat
+        </button>
+        {hasProgression && (
+          <button
+            onClick={() => setMobileTab('progress')}
+            className={`py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-all relative ${
+              mobileTab === 'progress'
+                ? 'bg-[#21201E] text-white shadow-card'
+                : 'bg-white border border-[#EAE4DA] text-[#6E6A63]'
+            }`}
+          >
+            <TrendingUp className="w-3.5 h-3.5" />
+            Progress
+            {(quizLive || progState?.phase === 'welcome_proposed') && (
+              <span className="w-2 h-2 rounded-full bg-[#F7945E] animate-pulse" />
+            )}
+          </button>
+        )}
+        <button
+          onClick={() => setMobileTab('trace')}
+          className={`py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+            mobileTab === 'trace'
+              ? 'bg-[#21201E] text-white shadow-card'
+              : 'bg-white border border-[#EAE4DA] text-[#6E6A63]'
+          }`}
+        >
+          <Activity className="w-3.5 h-3.5" />
+          Trace {trace ? `(${trace.steps.length})` : ''}
+        </button>
+      </div>
+
+      {/* Center: Full-Fledged Chat Canvas */}
+      <div
+        className={`${
+          mobileTab === 'chat' ? 'flex' : 'hidden'
+        } lg:flex flex-1 flex-col min-w-0 min-h-0 lg:border-r border-[#EAE4DA] bg-[#F7F5F0]`}
+      >
+        {/* Single-Row Chat Top Bar: (<Saved Chats>) (<Progression Bar>) (<Trash>) */}
+        <header className="border-b border-[#EAE4DA] bg-[#F7F5F0]/95 px-3 sm:px-4 py-2 shrink-0">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (window.innerWidth < 1024) setMobileDrawerOpen(true);
+                else setDesktopSidebarOpen((o) => !o);
+              }}
+              title={desktopSidebarOpen ? 'Hide saved chats' : 'Show saved chats'}
+              aria-label="Toggle saved chat sessions"
+              className="px-2.5 py-2 rounded-full border border-[#EAE4DA] bg-white hover:border-[#F7945E] text-[#1E1D1B] shadow-card shrink-0 flex items-center gap-1.5 transition-colors"
+            >
+              <PanelLeft className="w-4 h-4" />
+              <span className="lg:hidden text-[11px] font-semibold">{sessions.length}</span>
+            </button>
+
+            {activeSession && progression?.enabled && progState ? (
+              <div
+                onClick={() => {
+                  if (window.innerWidth < 1024) setMobileTab('progress');
+                  else setDesktopRightTab('progress');
+                }}
+                title="View progress & quizzes"
+                className="min-w-0 flex-1 px-3 py-1.5 rounded-full border border-[#EAE4DA] bg-white hover:border-[#F7945E] shadow-card cursor-pointer flex items-center gap-2 transition-colors"
+              >
+                <span className="w-5 h-5 rounded-full bg-[#FFF4ED] text-[#E57A42] flex items-center justify-center shrink-0">
+                  <TrendingUp className="w-3 h-3" />
+                </span>
+                <span className="text-[11px] sm:text-xs font-bold text-[#1E1D1B] whitespace-nowrap shrink-0">
+                  {progState.current_stage_id}
+                  {progState.next_stage_id ? ` → ${progState.next_stage_id}` : ''}
+                </span>
+                <div className="flex-1 min-w-[36px] max-w-[140px] h-2 rounded-full bg-[#EFECE4] overflow-hidden">
+                  <div
+                    className="h-full bg-[#F7945E] rounded-full transition-all duration-300"
+                    style={{ width: `${progState.readiness_score}%` }}
+                  />
+                </div>
+                <span className="text-[11px] font-bold text-[#E57A42] shrink-0">
+                  {progState.readiness_score}%
+                </span>
+                {activePlanStep && (
+                  <span className="text-[11px] text-[#7A746B] truncate hidden md:inline">
+                    · Step {activePlanStep.index}: {activePlanStep.title}
+                  </span>
+                )}
+                {quizLive && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setExamFullscreenOpen(true);
+                    }}
+                    className="ml-auto px-2.5 py-1 rounded-full bg-[#F7945E] hover:bg-[#E57A42] text-white text-[11px] font-bold flex items-center gap-1 shrink-0 shadow transition-colors"
+                  >
+                    <ClipboardCheck className="w-3 h-3" /> Quiz
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="flex-1" />
+            )}
+
+            {activeSession && (
+              <button
+                type="button"
+                onClick={() => void handleClearSession()}
+                title="Clear chat & reset progress"
+                aria-label="Clear chat & reset progress"
+                className="p-2 rounded-full border border-[#EAE4DA] bg-white hover:border-[#D64545]/40 hover:text-[#D64545] text-[#5C5852] shadow-card shrink-0 transition-colors"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* Scrollable Message History OR Pipeline Start State */}
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-3.5">
+          {!activeSession ? (
+            <div className="max-w-md mx-auto pt-10 sm:pt-14 px-2 space-y-5 text-center">
+              <div className="w-12 h-12 rounded-3xl bg-white border border-[#EAE4DA] shadow-soft mx-auto flex items-center justify-center text-[#F7945E]">
+                <MessageSquarePlus className="w-6 h-6" />
+              </div>
+              <div className="space-y-1.5">
+                <p className="text-base font-bold text-[#1E1D1B]">Start a New Conversation</p>
+                <p className="text-xs text-[#7A746B] leading-relaxed">
+                  Pick a pipeline below to start a saved chat session with its own memory, progress, and quizzes.
+                </p>
+              </div>
+              {models.length > 0 ? (
+                <div className="space-y-2 text-left">
+                  {models.slice(0, 4).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      disabled={creatingChat}
+                      onClick={() => void createNewChatForPipeline(m)}
+                      className="w-full rounded-2xl border border-[#EAE4DA] bg-white hover:border-[#F7945E] p-3.5 flex items-center gap-3 shadow-card transition-all text-left"
+                    >
+                      <span className="w-8 h-8 rounded-xl bg-[#FFF4ED] text-[#E57A42] flex items-center justify-center shrink-0">
+                        <Sparkles className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold font-mono text-[#1E1D1B] truncate">{m.id}</div>
+                        {m.description && (
+                          <div className="text-[11px] text-[#7A746B] line-clamp-1">{m.description}</div>
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                  {models.length > 4 && (
+                    <button
+                      type="button"
+                      onClick={handleOpenNewChatModal}
+                      className="w-full py-2.5 rounded-full bg-[#21201E] hover:bg-[#353330] text-white text-xs font-semibold shadow-card"
+                    >
+                      Browse all {models.length} pipelines…
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleOpenNewChatModal}
+                  className="px-5 py-2.5 rounded-full bg-[#21201E] hover:bg-[#353330] text-white text-xs font-semibold shadow-card"
+                >
+                  Choose Pipeline
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              {messages.length === 0 && (
+                <div className="text-center text-xs sm:text-sm text-[#7A746B] pt-14 px-4 space-y-2">
+                  <div className="w-12 h-12 rounded-3xl bg-white border border-[#EAE4DA] shadow-soft mx-auto flex items-center justify-center text-[#F7945E] mb-3">
+                    <MessageSquare className="w-6 h-6" />
+                  </div>
+                  <p className="text-base font-bold text-[#1E1D1B]">
+                    Start chatting with <span className="text-[#E57A42] font-mono">{activeModelSlug}</span>
+                  </p>
+                  <p className="text-xs text-[#7A746B] max-w-sm mx-auto leading-relaxed">
+                    Your chats, progress, achievements, and interactive quizzes sync automatically across your devices.
+                  </p>
+                </div>
+              )}
+
+              {messages.map((m, idx) => (
+                <div key={m.id || idx} className="space-y-2">
+                  <div className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                    <div
+                      onClick={() => {
+                        if (m.runId && activeSessionId) {
+                          void fetchRuntimeInspector(activePipelineId, activeSessionId, m.runId);
+                        }
+                      }}
+                      className={`min-w-0 max-w-[90%] sm:max-w-[84%] rounded-3xl px-4 py-3 text-sm leading-relaxed overflow-hidden ${
+                        m.role === 'user'
+                          ? 'bg-[#21201E] text-white shadow-soft rounded-br-lg whitespace-pre-wrap'
+                          : 'bg-white border border-[#EAE4DA] text-[#1E1D1B] shadow-card rounded-bl-lg cursor-pointer hover:border-[#F7945E]/60'
+                      }`}
+                    >
+                      {m.role === 'assistant' ? (
+                        m.content ? (
+                          <MarkdownContent content={m.content} />
+                        ) : sending && idx === messages.length - 1 ? (
+                          <span className="inline-flex items-center gap-2 text-xs font-medium text-[#7A746B]">
+                            <span className="w-2 h-2 rounded-full bg-[#F7945E] animate-pulse" />
+                            {sendingLabel}
+                          </span>
+                        ) : (
+                          ''
+                        )
+                      ) : (
+                        m.content
+                      )}
+                    </div>
+                  </div>
+
+                  {m.examResult && (
+                    <div className="max-w-full sm:max-w-[85%]">
+                      <ExamResultCard result={m.examResult} />
+                    </div>
+                  )}
+                </div>
+              ))}
+
+              {/* Inline Interactive Quiz / Exam Card */}
+              {quizLive && progState?.active_exam && !examFullscreenOpen && (
+                <div className="pt-2 space-y-2">
+                  <div className="sm:hidden">
+                    <button
+                      type="button"
+                      onClick={() => setExamFullscreenOpen(true)}
+                      className="w-full py-2.5 px-4 rounded-full bg-[#21201E] text-[#F7945E] text-xs font-bold flex items-center justify-center gap-1.5 shadow"
+                    >
+                      <Maximize2 className="w-3.5 h-3.5" /> Open Full-Screen Quiz View
+                    </button>
+                  </div>
+                  <ExamRunner
+                    exam={progState.active_exam}
+                    disabled={sending}
+                    onSubmit={(submissionMsg) => {
+                      const preview = submissionMsg.split('[OPENPIPE_EXAM_SUBMISSION]')[0].trim();
+                      void dispatchTurn(submissionMsg, preview || 'Submitted exam answers');
+                    }}
+                    onCancel={() => void dispatchTurn('Cancel exam')}
+                  />
+                </div>
+              )}
+            </>
+          )}
+
+          <div ref={endRef} />
+        </div>
+
+        {/* Warm Editorial Pill Composer */}
+        {activeSession && (
+          <form onSubmit={sendMessage} className="p-3 sm:p-4 bg-[#F7F5F0] border-t border-[#EAE4DA] flex items-end gap-2 shrink-0">
+            <textarea
+              rows={1}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void sendMessage(e);
+                }
+              }}
+              placeholder={`Message ${activeModelSlug}…`}
+              disabled={!activeModelSlug || sending}
+              className="flex-1 min-w-0 max-h-32 rounded-2xl border border-[#EAE4DA] bg-white px-4 py-2.5 text-sm text-[#1E1D1B] placeholder:text-[#9A948A] shadow-card focus:border-[#F7945E] focus:outline-none resize-none"
+            />
+            <button
+              type="submit"
+              disabled={!activeModelSlug || !input.trim() || sending}
+              className="px-4 py-2.5 min-h-[44px] rounded-full bg-[#21201E] hover:bg-[#353330] disabled:opacity-40 text-white flex items-center gap-1.5 text-sm font-semibold shrink-0 shadow-card transition-colors"
+            >
+              <Send className="w-4 h-4 text-[#F7945E]" />
+              <span className="hidden sm:inline">Send</span>
+            </button>
+          </form>
+        )}
+      </div>
+
+      {/* Right Panel: Progress & Quizzes + Execution Trace */}
+      <aside
+        className={`${
+          mobileTab === 'progress' || mobileTab === 'trace' ? 'flex' : 'hidden'
+        } lg:flex flex-1 lg:flex-none lg:w-96 shrink-0 bg-[#F2EFE8] flex-col min-h-0`}
+      >
+        {/* Desktop Right-Pane Tab Switcher (only shown when Progression is enabled) */}
+        {hasProgression && (
+          <div className="hidden lg:grid grid-cols-2 border-b border-[#EAE4DA] bg-[#F2EFE8] p-2.5 gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setDesktopRightTab('progress')}
+              className={`py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                desktopRightTab === 'progress'
+                  ? 'bg-[#21201E] text-white shadow-card'
+                  : 'bg-white border border-[#EAE4DA] text-[#6E6A63] hover:text-[#1E1D1B]'
+              }`}
+            >
+              <TrendingUp className="w-3.5 h-3.5" />
+              Progress &amp; Quizzes
+              {quizLive && <span className="w-2 h-2 rounded-full bg-[#F7945E] animate-pulse" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDesktopRightTab('trace')}
+              className={`py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                desktopRightTab === 'trace'
+                  ? 'bg-[#21201E] text-white shadow-card'
+                  : 'bg-white border border-[#EAE4DA] text-[#6E6A63] hover:text-[#1E1D1B]'
+              }`}
+            >
+              <Activity className="w-3.5 h-3.5" />
+              Trace &amp; State
+            </button>
+          </div>
+        )}
+
+        <div ref={rightPaneRef} className="flex-1 overflow-y-auto p-4 space-y-5">
+          {/* Session Preferences Card (when pipeline has user_settings node) */}
+          {userSettings?.enabled && (
+            <UserSettingsCard
+              data={userSettings}
+              saving={savingUserSettings}
+              onSave={handleSaveUserSettings}
+            />
+          )}
+
+          {/* Progress & Quizzes View */}
+          {hasProgression && (
+            <div
+              className={`${
+                mobileTab === 'progress' ? 'block' : 'hidden'
+              } ${desktopRightTab === 'progress' ? 'lg:block' : 'lg:hidden'}`}
+            >
+              <ProgressionPanel
+                progression={progression}
+                sending={sending}
+                onDispatchTurn={(u, d) => void dispatchTurn(u, d)}
+                onTriggerProposeExam={() => void triggerProposeExam()}
+                onOpenExamSheet={() => setExamFullscreenOpen(true)}
+              />
+            </div>
+          )}
+
+          {/* Execution Trace & Session State View */}
+          <div
+            className={`${
+              mobileTab === 'trace' ? 'block' : 'hidden'
+            } ${!hasProgression || desktopRightTab === 'trace' ? 'lg:block' : 'lg:hidden'} space-y-4`}
+          >
+            <div className="flex items-center gap-2 border-b border-[#EAE4DA] pb-2.5">
+              <Activity className="w-4 h-4 text-[#E57A42]" />
+              <h2 className="text-sm font-bold text-[#1E1D1B]">Live Execution Trace</h2>
+            </div>
+
+            {!trace ? (
+              <p className="text-xs text-[#7A746B]">
+                Send a message (or tap an assistant message) to inspect node timings, RAG hits, routing decisions,
+                failover events, and Session State.
+              </p>
+            ) : (
+              <div className="space-y-3.5">
+                <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  <div className="rounded-2xl border border-[#EAE4DA] bg-white p-3 shadow-card">
+                    <div className="text-[#8E8980] text-[10px] font-medium">Total Latency</div>
+                    <div className="font-mono font-bold text-[#1E1D1B] mt-0.5">{trace.total_ms} ms</div>
+                  </div>
+                  <div className="rounded-2xl border border-[#EAE4DA] bg-white p-3 shadow-card">
+                    <div className="text-[#8E8980] text-[10px] font-medium">Tokens (P / C)</div>
+                    <div className="font-mono font-bold text-[#1E1D1B] mt-0.5">
+                      {trace.usage?.prompt_tokens ?? 0} / {trace.usage?.completion_tokens ?? 0}
+                    </div>
+                  </div>
+                </div>
+
+                {trace.failover_used && (
+                  <div className="flex items-center gap-2 p-3 rounded-2xl bg-[#FFF4ED] border border-[#FCCCA9] text-xs text-[#9C4417] font-medium">
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-[#E57A42]" />
+                    Primary provider failed — Failover model was used.
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <div className="text-[11px] uppercase tracking-wider text-[#7A746B] font-bold">Node Steps</div>
+                  {trace.steps.map((s, i) => (
+                    <div key={i} className="rounded-2xl border border-[#EAE4DA] bg-white p-3 space-y-1 shadow-card">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#1E1D1B] truncate">{s.node_name}</span>
+                        <span className="text-[10px] font-mono text-[#7A746B] shrink-0">{s.duration_ms} ms</span>
+                      </div>
+                      {s.summary && <div className="text-[11px] text-[#C85F28] font-mono break-all">{s.summary}</div>}
+                      {s.details?.hits && Array.isArray(s.details.hits) && s.details.hits.length > 0 && (
+                        <div className="pt-1 space-y-1">
+                          {s.details.hits.map((h: any, hi: number) => (
+                            <div key={hi} className="text-[10px] p-2 rounded-xl bg-[#F7F5F0] text-[#4F4B45] border border-[#EAE4DA]">
+                              <span className="text-[#E57A42] font-mono font-bold">[{h.score}]</span> {h.preview}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {sessionState && Object.keys(sessionState).length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] uppercase tracking-wider text-[#7A746B] font-bold">
+                  Session State
+                </div>
+                <pre className="p-3 rounded-2xl border border-[#EAE4DA] bg-white text-[11px] font-mono text-[#236B42] overflow-x-auto shadow-card">
+                  {JSON.stringify(sessionState, null, 2)}
+                </pre>
+              </div>
+            )}
+          </div>
+        </div>
+      </aside>
+    </div>
+  );
+};

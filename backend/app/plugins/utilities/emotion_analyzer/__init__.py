@@ -1,0 +1,1 @@
+"""Emotion & Tone Analyzer plugin."""

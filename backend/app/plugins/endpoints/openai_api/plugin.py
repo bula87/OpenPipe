@@ -1,0 +1,428 @@
+"""OpenAI-Compatible API Endpoint Plugin.
+
+Provides the sole pipeline boundary nodes:
+- `openai_api_ingress` (OpenAI API Input)
+- `openai_api_egress`  (OpenAI API Output)
+
+Bridges HTTP `/v1/chat/completions` requests into the async DAG via per-request
+`RequestBridge` queues so SSE streaming works natively alongside parallel batch
+branches (Working Memory, Session State, LTM Extractor).
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
+
+from app.core.llm_context import merge_llm_context, read_llm_context
+from app.core.protocol import PayloadFormat, PipelineMessage, StreamType, extract_text_data
+from app.plugins.base import BasePlugin
+from app.schemas.plugin import IOPortDecl, LlmContextContribution, NodeManifest, PluginManifest
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class StreamEvent:
+    delta: str = ""
+    done: bool = False
+    error: Optional[str] = None
+    usage: Optional[Dict[str, Any]] = None
+    finish_reason: str = "stop"
+
+
+@dataclass
+class RequestBridge:
+    request_id: str
+    queue: asyncio.Queue[StreamEvent] = field(default_factory=asyncio.Queue)
+    completed: bool = False
+    include_usage: bool = True
+
+    async def push_delta(self, text: str) -> None:
+        if text:
+            await self.queue.put(StreamEvent(delta=text))
+
+    async def finish(
+        self,
+        *,
+        usage: Optional[Dict[str, Any]] = None,
+        finish_reason: str = "stop",
+        error: Optional[str] = None,
+    ) -> None:
+        if self.completed:
+            return
+        self.completed = True
+        await self.queue.put(StreamEvent(done=True, usage=usage, finish_reason=finish_reason, error=error))
+
+
+class OpenAIApiPlugin(BasePlugin):
+    """OpenAI-compatible API Ingress & Egress."""
+
+    _bridges: Dict[str, RequestBridge] = {}
+    _turn_counters: Dict[str, int] = {}
+
+    @classmethod
+    def register_bridge(cls, request_id: str) -> RequestBridge:
+        bridge = RequestBridge(request_id=request_id)
+        cls._bridges[request_id] = bridge
+        return bridge
+
+    @classmethod
+    def get_bridge(cls, request_id: str) -> Optional[RequestBridge]:
+        return cls._bridges.get(request_id)
+
+    @classmethod
+    def discard_bridge(cls, request_id: str) -> None:
+        cls._bridges.pop(request_id, None)
+
+    @classmethod
+    def get_manifest(cls) -> PluginManifest:
+        return PluginManifest(
+            plugin_id="openai_api_endpoint",
+            name="OpenAI-Compatible API",
+            plugin_category="endpoint",
+            icon="plug",
+            description=(
+                "Exposes enabled pipelines as standard OpenAI models on /v1/models "
+                "and /v1/chat/completions (streaming SSE and non-streaming JSON)."
+            ),
+            instance_schema=None,
+            provided_nodes=[
+                NodeManifest(
+                    node_type_id="openai_api_ingress",
+                    name="OpenAI API Input",
+                    description=(
+                        "Entry point for an OpenAI-compatible model. Set a unique Model Slug "
+                        "(e.g. 'spanish-teacher') so external tools can call this pipeline via "
+                        "POST /v1/chat/completions."
+                    ),
+                    node_class="native",
+                    placement="edge_ingress",
+                    ui_category="OpenAI I/O",
+                    icon="log-in",
+                    color="emerald",
+                    config_schema={
+                        "type": "object",
+                        "required": ["model_slug"],
+                        "properties": {
+                            "model_slug": {
+                                "type": "string",
+                                "title": "Model Slug (OpenAI model ID)",
+                                "default": "my-assistant",
+                                "placeholder": "spanish-teacher",
+                                "description": (
+                                    "The 'model' ID clients pass to /v1/chat/completions and see in /v1/models. "
+                                    "Must be unique across enabled pipelines."
+                                ),
+                            },
+                            "description": {
+                                "type": "string",
+                                "title": "Model Description",
+                                "default": "",
+                                "description": "Optional summary of this model's role.",
+                            },
+                            "history_mode": {
+                                "type": "string",
+                                "title": "Conversation History Mode",
+                                "enum": ["auto", "pipeline_memory", "client_messages"],
+                                "enumNames": [
+                                    "Auto (use Working Memory if wired, else client messages[])",
+                                    "Pipeline Memory only (ignore client prior turns)",
+                                    "Client messages[] only (stateless pass-through)",
+                                ],
+                                "default": "auto",
+                                "description": (
+                                    "Controls how prior turns from the OpenAI messages[] array interact "
+                                    "with server-side Working Memory."
+                                ),
+                            },
+                            "caller_system_prompt_mode": {
+                                "type": "string",
+                                "title": "Caller System Message Handling",
+                                "enum": ["context_var", "ignore", "prepend", "append"],
+                                "enumNames": [
+                                    "Expose as {{ caller.system_prompt }} (recommended)",
+                                    "Ignore caller system messages",
+                                    "Prepend before LLM system prompt",
+                                    "Append after LLM system prompt",
+                                ],
+                                "default": "context_var",
+                            },
+                            "session_key_strategy": {
+                                "type": "string",
+                                "title": "Session ID Strategy (for Memory & State)",
+                                "enum": ["header_or_user", "first_message_hash", "fixed"],
+                                "enumNames": [
+                                    "X-Session-Id / OpenAI 'user' field (fallback to thread hash)",
+                                    "Deterministic hash of first user message (best for Open WebUI/ChatBox)",
+                                    "Fixed shared session ('default')",
+                                ],
+                                "default": "header_or_user",
+                            },
+                            "allow_caller_params": {
+                                "type": "boolean",
+                                "title": "Allow Caller Sampling Overrides",
+                                "default": False,
+                                "description": (
+                                    "When ON, caller-supplied temperature, max_tokens, top_p, and stop "
+                                    "override the LLM node's configured values."
+                                ),
+                            },
+                        },
+                    },
+                    io_outputs=[
+                        IOPortDecl(
+                            id="text_output",
+                            label="User Prompt",
+                            io_type="text",
+                            stream_modes=["batch"],
+                            required=True,
+                        ),
+                    ],
+                    provides_llm_context_vars=[
+                        LlmContextContribution(
+                            namespace="caller",
+                            tag="{{ caller.system_prompt }}",
+                            hint="System prompt sent by the calling OpenAI client.",
+                        ),
+                        LlmContextContribution(
+                            namespace="caller",
+                            tag="{{ caller.user }}",
+                            hint="Caller 'user' field or session ID.",
+                        ),
+                    ],
+                ),
+                NodeManifest(
+                    node_type_id="openai_api_egress",
+                    name="OpenAI API Output",
+                    description=(
+                        "Returns the pipeline result to the waiting OpenAI client as live SSE "
+                        "chunks (when stream=true) or a standard chat.completion JSON payload."
+                    ),
+                    node_class="native",
+                    placement="edge_egress",
+                    ui_category="OpenAI I/O",
+                    icon="log-out",
+                    color="emerald",
+                    config_schema={
+                        "type": "object",
+                        "properties": {
+                            "include_usage": {
+                                "type": "boolean",
+                                "title": "Include Token Usage",
+                                "default": True,
+                                "description": "Attach prompt/completion/total token counts to the OpenAI response.",
+                            },
+                        },
+                    },
+                    io_inputs=[
+                        IOPortDecl(
+                            id="text_input",
+                            label="Response",
+                            io_type="text",
+                            stream_modes=["stream", "batch"],
+                            required=True,
+                        ),
+                    ],
+                ),
+            ],
+        )
+
+    async def execute_node(
+        self,
+        node_type_id: str,
+        config: dict,
+        input_port_id: str | None,
+        input_data: Any,
+    ) -> Any:
+        if node_type_id == "openai_api_ingress":
+            return self._execute_ingress(config, input_data)
+        if node_type_id == "openai_api_egress":
+            return await self._execute_egress(config, input_data)
+        return input_data
+
+    def _execute_ingress(self, config: dict, input_data: Any) -> PipelineMessage:
+        if not isinstance(input_data, PipelineMessage):
+            input_data = PipelineMessage(
+                session_id="default",
+                source_node_id="openai_api_ingress",
+                format=PayloadFormat.TEXT,
+                data=str(input_data),
+                context={},
+            )
+
+        ctx = dict(input_data.context or {})
+        raw_messages: List[Dict[str, Any]] = list(ctx.get("incoming_messages") or [])
+        model_slug = str(config.get("model_slug") or ctx.get("model_slug") or "default").strip()
+        history_mode = str(config.get("history_mode") or "auto")
+        caller_sys_mode = str(config.get("caller_system_prompt_mode") or "context_var")
+        session_strategy = str(config.get("session_key_strategy") or "header_or_user")
+        allow_caller_params = bool(config.get("allow_caller_params", False))
+
+        # Split system prompts vs conversation turns
+        caller_system_parts: List[str] = []
+        chat_turns: List[Dict[str, Any]] = []
+        for m in raw_messages:
+            if not isinstance(m, dict):
+                continue
+            role = str(m.get("role") or "").lower()
+            content = m.get("content")
+            if role in ("system", "developer"):
+                if isinstance(content, str) and content.strip():
+                    caller_system_parts.append(content.strip())
+            elif role in ("user", "assistant"):
+                chat_turns.append({"role": role, "content": content})
+
+        caller_system_prompt = "\n\n".join(caller_system_parts)
+
+        # Latest user turn becomes message.data; preceding turns are client history
+        latest_data: Any = extract_text_data(input_data)
+        prior_turns: List[Dict[str, str]] = []
+        if chat_turns:
+            # Find last user turn
+            last_user_idx = None
+            for i in range(len(chat_turns) - 1, -1, -1):
+                if chat_turns[i]["role"] == "user":
+                    last_user_idx = i
+                    break
+            if last_user_idx is not None:
+                latest_data = chat_turns[last_user_idx]["content"]
+                for entry in chat_turns[:last_user_idx]:
+                    c = entry["content"]
+                    if isinstance(c, list):
+                        c = extract_text_data(c)
+                    if isinstance(c, str) and c.strip():
+                        prior_turns.append({"role": entry["role"], "content": c.strip()})
+
+        # Derive stable session_id for memory & state nodes
+        header_sid = str(ctx.get("header_session_id") or "").strip()
+        caller_user = str(ctx.get("caller_user") or "").strip()
+        first_user_text = ""
+        for entry in chat_turns:
+            if entry["role"] == "user":
+                first_user_text = extract_text_data(entry["content"]).strip()
+                break
+
+        if session_strategy == "fixed":
+            session_id = f"{model_slug}:default"
+        elif session_strategy == "first_message_hash":
+            basis = f"{model_slug}:{caller_user}:{first_user_text[:200]}"
+            session_id = f"thread_{hashlib.sha256(basis.encode('utf-8')).hexdigest()[:16]}"
+        else:
+            if header_sid:
+                session_id = header_sid
+            elif caller_user:
+                session_id = caller_user
+            elif len(prior_turns) > 0 and first_user_text:
+                basis = f"{model_slug}:{first_user_text[:200]}"
+                session_id = f"thread_{hashlib.sha256(basis.encode('utf-8')).hexdigest()[:16]}"
+            else:
+                session_id = input_data.session_id or f"{model_slug}:default"
+
+        # Turn index tracking (used by Role Drift Guard)
+        counter_key = f"{ctx.get('pipeline_id', '')}:{session_id}"
+        if prior_turns:
+            turn_index = sum(1 for t in prior_turns if t["role"] == "user") + 1
+        else:
+            turn_index = self._turn_counters.get(counter_key, 0) + 1
+            self._turn_counters[counter_key] = turn_index
+
+        ctx["session_id"] = session_id
+        ctx["model_slug"] = model_slug
+        ctx["history_mode"] = history_mode
+        ctx["caller_system_prompt_mode"] = caller_sys_mode
+        ctx["allow_caller_params"] = allow_caller_params
+        ctx["turn_index"] = turn_index
+        ctx["client_history"] = prior_turns
+
+        memory_frag: Dict[str, Any] = {}
+        if history_mode in ("auto", "client_messages") and prior_turns:
+            memory_frag["working_history"] = prior_turns
+
+        fmt = PayloadFormat.JSON if isinstance(latest_data, list) else PayloadFormat.TEXT
+        out_msg = PipelineMessage(
+            session_id=session_id,
+            source_node_id=config.get("node_id", "openai_api_ingress"),
+            format=fmt,
+            stream_type=StreamType.NONE,
+            data=latest_data,
+            context=ctx,
+        )
+        out_msg.context = merge_llm_context(
+            out_msg,
+            caller={
+                "model": model_slug,
+                "user": caller_user or session_id,
+                "session_id": session_id,
+                "system_prompt": "" if caller_sys_mode == "ignore" else caller_system_prompt,
+            },
+            memory=memory_frag if memory_frag else None,
+        )
+        out_msg.context["trace_summary"] = f"model={model_slug} session={session_id} turn={turn_index}"
+        return out_msg
+
+    async def _execute_egress(self, config: dict, input_data: Any) -> PipelineMessage:
+        if not isinstance(input_data, PipelineMessage):
+            input_data = PipelineMessage(
+                session_id="",
+                source_node_id="openai_api_egress",
+                format=PayloadFormat.TEXT,
+                data=str(input_data),
+                context={},
+            )
+
+        ctx = dict(input_data.context or {})
+        request_id = str(ctx.get("request_id") or "")
+        bridge = self.get_bridge(request_id) if request_id else None
+        include_usage = bool(config.get("include_usage", True))
+
+        if bridge is None:
+            return input_data
+
+        bridge.include_usage = include_usage
+        usage: Optional[Dict[str, Any]] = ctx.get("llm_usage")
+
+        if input_data.stream_type == StreamType.GENERATOR:
+            chunks_emitted = 0
+            last_ctx = dict(ctx)
+            try:
+                async for chunk in input_data.data:
+                    if isinstance(chunk, PipelineMessage):
+                        delta = extract_text_data(chunk)
+                        if chunk.context:
+                            last_ctx.update(chunk.context)
+                            if chunk.context.get("llm_usage"):
+                                usage = chunk.context["llm_usage"]
+                    else:
+                        delta = str(chunk)
+                    if delta:
+                        await bridge.push_delta(delta)
+                        chunks_emitted += 1
+                if last_ctx.get("llm_usage"):
+                    usage = last_ctx["llm_usage"]
+                exam_md = str(
+                    (read_llm_context(last_ctx).get("progression") or {}).get("external_exam_markdown") or ""
+                ).strip()
+                if exam_md:
+                    await bridge.push_delta(f"\n\n---\n\n{exam_md}")
+                await bridge.finish(usage=usage if include_usage else None, finish_reason="stop")
+            except Exception as exc:
+                logger.error("OpenAI egress stream error: %s", exc)
+                await bridge.finish(error=str(exc), finish_reason="error")
+            input_data.context["trace_summary"] = f"streamed {chunks_emitted} chunk(s)"
+            return input_data
+
+        # Batch payload (e.g. non-streaming LLM, Language Guard, Output Critic, or Input Guardrail)
+        text = extract_text_data(input_data)
+        exam_md = str(
+            (read_llm_context(input_data).get("progression") or {}).get("external_exam_markdown") or ""
+        ).strip()
+        if exam_md:
+            text = f"{text}\n\n---\n\n{exam_md}" if text else exam_md
+        if text:
+            await bridge.push_delta(text)
+        await bridge.finish(usage=usage if include_usage else None, finish_reason="stop")
+        input_data.context["trace_summary"] = f"sent batch reply ({len(text)} chars)"
+        return input_data

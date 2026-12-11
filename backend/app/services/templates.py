@@ -1,0 +1,505 @@
+"""Bundled starter pipeline templates for 1-click creation in the Web UI."""
+from __future__ import annotations
+
+import copy
+from typing import Any, Dict, List, Optional
+
+from app.core.llm_prompt import (
+    ELECTRONICS_ADVISOR_PROMPT,
+    GENERAL_ASSISTANT_PROMPT,
+    LANGUAGE_TUTOR_PROMPT,
+    RAG_SPECIALIST_PROMPT,
+    TECH_SUPPORT_PROMPT,
+)
+from app.plugins.utilities.progression.presets import DEFAULT_QUESTION_TYPES, DOMAIN_PRESETS, default_stages_json
+from app.plugins.utilities.user_settings.plugin import DEFAULT_FIELDS_JSON as USER_SETTINGS_DEFAULT_FIELDS
+
+
+def _node(nid: str, plugin_type: str, placement: str, x: int, y: int, **extra: Any) -> Dict[str, Any]:
+    return {
+        "id": nid,
+        "type": "custom_node",
+        "position": {"x": x, "y": y},
+        "data": {"plugin_type": plugin_type, "placement": placement, **extra},
+    }
+
+
+def _edge(eid: str, src: str, src_handle: str, tgt: str, tgt_handle: str) -> Dict[str, Any]:
+    return {
+        "id": eid,
+        "source": src,
+        "sourceHandle": src_handle,
+        "target": tgt,
+        "targetHandle": tgt_handle,
+    }
+
+
+TEMPLATES: List[Dict[str, Any]] = [
+    {
+        "id": "spanish_teacher",
+        "name": "Spanish Teacher (Full Showcase)",
+        "description": (
+            "Complete multi-stage tutor: Input Guardrail, Role/Persona, Working Memory, "
+            "Learner Session State (CEFR & weak topics), Intent + Query Rewriter + Grammar RAG, "
+            "Long-Term Memory, Context Merge, Primary+Failover LLM, and post-turn background updaters."
+        ),
+        "default_slug": "spanish-teacher",
+        "dag_json": {
+            "nodes": [
+                _node(
+                    "n_in", "openai_api_ingress", "edge_ingress", 40, 260,
+                    model_slug="spanish-teacher",
+                    description="Interactive Spanish tutor with grammar RAG, working memory, and learner profile tracking.",
+                    history_mode="auto",
+                    session_key_strategy="header_or_user",
+                ),
+                _node("n_guard", "input_guardrail", "middle", 280, 260, max_chars=4000, block_prompt_injection=True),
+                _node(
+                    "n_user_settings", "user_settings", "middle", 410, 260,
+                    fields_json=USER_SETTINGS_DEFAULT_FIELDS,
+                ),
+                _node(
+                    "n_persona", "persona", "middle", 580, 40,
+                    character_definition=(
+                        "You are Sofia, a warm, patient native Spanish teacher from Madrid. "
+                        "The student's main language for explanations is {{ user_settings.native_language | default('English') }}. "
+                        "Adapt your Spanish/{{ user_settings.native_language | default('English') }} balance to the student's CEFR level. "
+                        "For A1 beginners or whenever requested, explain rules, grammar, and feedback in clear "
+                        "{{ user_settings.native_language | default('English') }}, with Spanish examples and translations. "
+                        "{% if user_settings.ignore_accents %}Ignore minor missing Spanish accents (á, é, í, ó, ú, ñ) and inverted ¿/¡ punctuation since the user's keyboard may not have them. {% endif %}"
+                        "Gently correct grammar mistakes with a short clear rule, give 1-2 natural examples, "
+                        "and end with a short interactive prompt so the student keeps practicing."
+                    ),
+                ),
+                _node(
+                    "n_vars", "custom_variables", "middle", 540, 170,
+                    variables="target_language: Spanish\ncorrection_style: encouraging\n",
+                ),
+                _node("n_wm", "working_memory", "middle", 540, 300, memory_scope="session_isolated", guaranteed_pairs=6, summary_buffer_pairs=4),
+                _node(
+                    "n_state", "session_state", "middle", 540, 440,
+                    default_state_json='{\n  "weak_topics": [],\n  "vocabulary_practiced": [],\n  "current_lesson": "General Conversation"\n}',
+                    update_instructions=(
+                        "You track a Spanish student's learning profile. Given Current State JSON and the latest turn, "
+                        "return ONLY a JSON patch updating weak_topics (grammar mistakes observed), "
+                        "vocabulary_practiced (new Spanish words used), or current_lesson. Return {} if unchanged."
+                    ),
+                ),
+                _node(
+                    "n_prog", "progression_tracker", "middle", 540, 565,
+                    stages_json=default_stages_json("cefr_language"),
+                    evaluation_rules=DOMAIN_PRESETS["cefr_language"]["evaluation_rules"],
+                    enable_welcome_test=True,
+                    welcome_test_question_count=5,
+                    enable_step_plan=True,
+                    steps_per_stage=5,
+                    enable_teach_and_check_phases=True,
+                    teaching_subphases_per_step=3,
+                    checking_style="interactive_exercises",
+                    allow_direct_step_skip=True,
+                    allow_test_step_skip=True,
+                    step_test_question_count=3,
+                    step_test_pass_score=75,
+                    default_advancement_mode="test_gated",
+                    goal_trigger_mode="ai_and_minimum_pacing",
+                    advancement_threshold=85,
+                    require_all_milestones=True,
+                    allowed_question_types=DEFAULT_QUESTION_TYPES,
+                    test_delivery_mode="single_sheet",
+                    test_question_count=4,
+                    test_pass_score=75,
+                    allow_demotion=True,
+                    demote_below_score=35,
+                    allow_on_demand_test=True,
+                ),
+                _node(
+                    "n_intent", "intent_extractor", "middle", 540, 700,
+                    intents=(
+                        "grammar: Questions about Spanish grammar rules, tenses, ser/estar, por/para.\n"
+                        "quiz: Student asks for a quiz, drill, or fill-in-the-blank practice.\n"
+                        "conversation: Free-form Spanish chat or roleplay.\n"
+                    ),
+                    fallback_intent="conversation",
+                ),
+                _node("n_qr", "query_rewriter", "middle", 800, 580, max_history_turns=4),
+                _node("n_rag", "rag_retrieval", "middle", 1040, 500, top_k=4, min_score=0.15, memory_scope="pipeline_global"),
+                _node("n_ltm_r", "ltm_retrieval", "middle", 1040, 640, top_k=4, min_score=0.15, memory_scope="session_isolated"),
+                _node("n_merge", "context_merge", "middle", 1300, 280),
+                _node(
+                    "n_llm", "universal_llm", "middle", 1540, 280,
+                    system_prompt=LANGUAGE_TUTOR_PROMPT,
+                    streaming=True,
+                    temperature=0.6,
+                    max_tokens=2048,
+                    turn_context_framing="trailing_system",
+                ),
+                _node(
+                    "n_ltm_w", "ltm_extractor", "middle", 1800, 480,
+                    memory_scope="session_isolated",
+                    extraction_prompt=(
+                        "Extract ONLY durable facts about this Spanish student (their native language, "
+                        "learning goals, recurring grammar mistakes, or preferred topics) as short markdown bullets. "
+                        "Reply NONE if there are no durable facts."
+                    ),
+                ),
+                _node("n_out", "openai_api_egress", "edge_egress", 1820, 260, include_usage=True),
+            ],
+            "edges": [
+                _edge("e1", "n_in", "text_output", "n_guard", "text_input"),
+                _edge("e_blk", "n_guard", "blocked", "n_out", "text_input"),
+                _edge("e_us", "n_guard", "allowed", "n_user_settings", "read_input"),
+                _edge("e2", "n_user_settings", "read_output", "n_persona", "text_input"),
+                _edge("e3", "n_guard", "allowed", "n_vars", "text_input"),
+                _edge("e4", "n_guard", "allowed", "n_wm", "retrieval_input"),
+                _edge("e5", "n_guard", "allowed", "n_state", "read_input"),
+                _edge("e5_prog", "n_user_settings", "read_output", "n_prog", "read_input"),
+                _edge("e6", "n_guard", "allowed", "n_intent", "text_input"),
+                _edge("e7", "n_intent", "text_output", "n_qr", "text_input"),
+                _edge("e8", "n_qr", "text_output", "n_rag", "text_input"),
+                _edge("e9", "n_qr", "text_output", "n_ltm_r", "text_input"),
+                _edge("e10", "n_persona", "text_output", "n_merge", "text_input"),
+                _edge("e11", "n_vars", "text_output", "n_merge", "text_input"),
+                _edge("e12", "n_wm", "retrieval_output", "n_merge", "text_input"),
+                _edge("e13", "n_state", "read_output", "n_merge", "text_input"),
+                _edge("e13_prog", "n_prog", "read_output", "n_merge", "text_input"),
+                _edge("e14", "n_rag", "text_output", "n_merge", "text_input"),
+                _edge("e15", "n_ltm_r", "text_output", "n_merge", "text_input"),
+                _edge("e16", "n_merge", "text_output", "n_llm", "text_input"),
+                _edge("e17", "n_llm", "text_output", "n_out", "text_input"),
+                _edge("e18", "n_llm", "text_output", "n_wm", "updater_input"),
+                _edge("e19", "n_llm", "text_output", "n_state", "update_input"),
+                _edge("e19_prog", "n_llm", "text_output", "n_prog", "update_input"),
+                _edge("e20", "n_llm", "text_output", "n_ltm_w", "text_input"),
+            ],
+        },
+    },
+    {
+        "id": "electronics_store_advisor",
+        "name": "Electronics Store Buying Assistant",
+        "description": (
+            "Guided retail sales advisor: walks shoppers from product discovery and device-specific spec questions "
+            "through Product Catalog RAG comparisons, trade-offs, and final purchase summary using stage-routed LLMs, "
+            "Shopping Requirements Session State, Emotion Analyzer, and Role Drift Guard."
+        ),
+        "default_slug": "electronics-advisor",
+        "dag_json": {
+            "nodes": [
+                _node(
+                    "n_in", "openai_api_ingress", "edge_ingress", 40, 280,
+                    model_slug="electronics-advisor",
+                    description="Electronics store buying assistant with guided sales progression and product catalog RAG.",
+                    history_mode="auto",
+                    session_key_strategy="header_or_user",
+                ),
+                _node("n_guard", "input_guardrail", "middle", 280, 280, max_chars=4000, block_prompt_injection=True),
+                _node(
+                    "n_persona", "persona", "middle", 540, 40,
+                    character_definition=(
+                        "You are Alex, a helpful, honest electronics store specialist. "
+                        "Ask clear, device-specific questions to understand what the shopper truly needs before recommending products. "
+                        "Never invent unavailable specs or unauthorized discounts."
+                    ),
+                ),
+                _node(
+                    "n_drift", "role_drift_guard", "middle", 540, 155,
+                    reanchor_every_n_turns=5,
+                    role_reminder="Stay strictly grounded in actual store catalog specs and policies; never promise unapproved discounts.",
+                ),
+                _node("n_wm", "working_memory", "middle", 540, 270, memory_scope="session_isolated", guaranteed_pairs=6, summary_buffer_pairs=4),
+                _node(
+                    "n_state", "session_state", "middle", 540, 385,
+                    default_state_json=(
+                        '{\n  "product_category": "",\n  "use_case": "",\n  "budget_range": "",\n'
+                        '  "must_have_specs": [],\n  "shortlisted_models": [],\n  "chosen_product": ""\n}'
+                    ),
+                    update_instructions=(
+                        "You track an electronics shopper's requirements sheet. Given Current State JSON and the latest turn, "
+                        "return ONLY a JSON patch updating product_category, use_case, budget_range, must_have_specs, "
+                        "shortlisted_models, or chosen_product based on explicit shopper statements. Return {} if unchanged."
+                    ),
+                ),
+                _node(
+                    "n_prog", "progression_tracker", "middle", 540, 505,
+                    stages_json=default_stages_json("electronics_store"),
+                    evaluation_rules=DOMAIN_PRESETS["electronics_store"]["evaluation_rules"],
+                    enable_welcome_test=False,
+                    enable_step_plan=True,
+                    steps_per_stage=3,
+                    allow_direct_step_skip=True,
+                    allow_test_step_skip=False,
+                    default_advancement_mode="ai_evaluation",
+                    goal_trigger_mode="ai_readiness",
+                    advancement_threshold=80,
+                    require_all_milestones=True,
+                    allow_demotion=True,
+                    demote_below_score=25,
+                ),
+                _node("n_emo", "emotion_analyzer", "middle", 540, 625),
+                _node("n_qr", "query_rewriter", "middle", 540, 740, max_history_turns=4),
+                _node("n_rag", "rag_retrieval", "middle", 800, 740, top_k=4, min_score=0.15, memory_scope="pipeline_global"),
+                _node("n_merge", "context_merge", "middle", 1060, 340),
+                _node(
+                    "n_router", "condition_router", "middle", 1300, 340,
+                    match_mode="progression_stage",
+                    route_1_rule="need_discovery,specs_and_budget",
+                    route_2_rule="",
+                    route_3_rule="",
+                ),
+                _node(
+                    "n_llm_disc", "universal_llm", "middle", 1580, 200,
+                    system_prompt=(
+                        ELECTRONICS_ADVISOR_PROMPT
+                        + "\nFocus ONLY on asking concise, tailored questions about the device category, use case, key specs, and budget—do NOT dump a full product list yet."
+                    ),
+                    streaming=True,
+                    temperature=0.5,
+                    max_tokens=700,
+                    turn_context_framing="trailing_system",
+                ),
+                _node(
+                    "n_llm_rec", "universal_llm", "middle", 1580, 460,
+                    system_prompt=(
+                        ELECTRONICS_ADVISOR_PROMPT
+                        + "\nPresent clear, honest product comparisons grounded in the catalog, address trade-offs, and guide the shopper to a confident pick."
+                    ),
+                    streaming=True,
+                    temperature=0.5,
+                    max_tokens=1024,
+                    turn_context_framing="trailing_system",
+                ),
+                _node("n_out", "openai_api_egress", "edge_egress", 1880, 320, include_usage=True),
+            ],
+            "edges": [
+                _edge("e1", "n_in", "text_output", "n_guard", "text_input"),
+                _edge("e_blk", "n_guard", "blocked", "n_out", "text_input"),
+                _edge("e2", "n_guard", "allowed", "n_persona", "text_input"),
+                _edge("e3", "n_guard", "allowed", "n_drift", "text_input"),
+                _edge("e4", "n_guard", "allowed", "n_wm", "retrieval_input"),
+                _edge("e5", "n_guard", "allowed", "n_state", "read_input"),
+                _edge("e6", "n_guard", "allowed", "n_prog", "read_input"),
+                _edge("e7", "n_guard", "allowed", "n_emo", "text_input"),
+                _edge("e8", "n_guard", "allowed", "n_qr", "text_input"),
+                _edge("e9", "n_qr", "text_output", "n_rag", "text_input"),
+                _edge("e10", "n_persona", "text_output", "n_merge", "text_input"),
+                _edge("e11", "n_drift", "text_output", "n_merge", "text_input"),
+                _edge("e12", "n_wm", "retrieval_output", "n_merge", "text_input"),
+                _edge("e13", "n_state", "read_output", "n_merge", "text_input"),
+                _edge("e14", "n_prog", "read_output", "n_merge", "text_input"),
+                _edge("e15", "n_emo", "text_output", "n_merge", "text_input"),
+                _edge("e16", "n_rag", "text_output", "n_merge", "text_input"),
+                _edge("e17", "n_merge", "text_output", "n_router", "text_input"),
+                _edge("e18", "n_router", "route_1", "n_llm_disc", "text_input"),
+                _edge("e19", "n_router", "default", "n_llm_rec", "text_input"),
+                _edge("e20", "n_llm_disc", "text_output", "n_out", "text_input"),
+                _edge("e21", "n_llm_disc", "text_output", "n_wm", "updater_input"),
+                _edge("e22", "n_llm_disc", "text_output", "n_state", "update_input"),
+                _edge("e23", "n_llm_disc", "text_output", "n_prog", "update_input"),
+                _edge("e24", "n_llm_rec", "text_output", "n_out", "text_input"),
+                _edge("e25", "n_llm_rec", "text_output", "n_wm", "updater_input"),
+                _edge("e26", "n_llm_rec", "text_output", "n_state", "update_input"),
+                _edge("e27", "n_llm_rec", "text_output", "n_prog", "update_input"),
+            ],
+        },
+    },
+    {
+        "id": "tech_support_bot",
+        "name": "Customer Technical Support Chatbot",
+        "description": (
+            "Guided technical support pipeline: issue intake, skippable step-by-step diagnostics, Help Center RAG, "
+            "stage-routed Diagnostics vs. Resolution LLMs, Safety Output Critic, Verification Check (with automatic "
+            "regression on failed fix), Emotion Analyzer, Local Clock, and structured Support Ticket Session State."
+        ),
+        "default_slug": "tech-support",
+        "dag_json": {
+            "nodes": [
+                _node(
+                    "n_in", "openai_api_ingress", "edge_ingress", 40, 280,
+                    model_slug="tech-support",
+                    description="Customer technical support chatbot with guided troubleshooting progression and verification checks.",
+                    history_mode="auto",
+                    session_key_strategy="header_or_user",
+                ),
+                _node("n_guard", "input_guardrail", "middle", 280, 280, max_chars=4000, block_prompt_injection=True),
+                _node(
+                    "n_persona", "persona", "middle", 540, 40,
+                    character_definition=(
+                        "You are Sam, a calm, empathetic customer technical support specialist. "
+                        "Use plain, jargon-free language, guide one clear step at a time, and always confirm "
+                        "the customer's issue is resolved before closing."
+                    ),
+                ),
+                _node("n_wm", "working_memory", "middle", 540, 160, memory_scope="session_isolated", guaranteed_pairs=6, summary_buffer_pairs=4),
+                _node(
+                    "n_state", "session_state", "middle", 540, 280,
+                    default_state_json=(
+                        '{\n  "product": "",\n  "device_os": "",\n  "error_message": "",\n'
+                        '  "steps_tried": [],\n  "resolution_status": "open",\n  "needs_human_escalation": false\n}'
+                    ),
+                    update_instructions=(
+                        "You maintain a customer technical support ticket. Given Current State JSON and the latest turn, "
+                        "return ONLY a JSON patch updating product, device_os, error_message, steps_tried, "
+                        "resolution_status (open|in_progress|resolved|escalated), or needs_human_escalation. Return {} if unchanged."
+                    ),
+                ),
+                _node(
+                    "n_prog", "progression_tracker", "middle", 540, 405,
+                    stages_json=default_stages_json("customer_tech_support"),
+                    evaluation_rules=DOMAIN_PRESETS["customer_tech_support"]["evaluation_rules"],
+                    enable_welcome_test=False,
+                    enable_step_plan=True,
+                    steps_per_stage=4,
+                    allow_direct_step_skip=True,
+                    allow_test_step_skip=True,
+                    step_test_question_count=2,
+                    step_test_pass_score=75,
+                    default_advancement_mode="ai_evaluation",
+                    goal_trigger_mode="ai_readiness",
+                    advancement_threshold=80,
+                    require_all_milestones=True,
+                    allowed_question_types=["true_false", "single_choice", "short_answer"],
+                    test_delivery_mode="single_sheet",
+                    test_question_count=3,
+                    test_pass_score=75,
+                    allow_demotion=True,
+                    demote_below_score=40,
+                ),
+                _node("n_emo", "emotion_analyzer", "middle", 540, 525),
+                _node("n_local", "local_data", "middle", 540, 640),
+                _node("n_qr", "query_rewriter", "middle", 540, 755, max_history_turns=4),
+                _node("n_rag", "rag_retrieval", "middle", 800, 755, top_k=4, min_score=0.15, memory_scope="pipeline_global"),
+                _node("n_merge", "context_merge", "middle", 1060, 340),
+                _node(
+                    "n_router", "condition_router", "middle", 1300, 340,
+                    match_mode="progression_stage",
+                    route_1_rule="issue_intake,guided_diagnosis",
+                    route_2_rule="",
+                    route_3_rule="",
+                ),
+                _node(
+                    "n_llm_diag", "universal_llm", "middle", 1560, 200,
+                    system_prompt=TECH_SUPPORT_PROMPT,
+                    streaming=True,
+                    temperature=0.25,
+                    max_tokens=800,
+                    turn_context_framing="trailing_system",
+                ),
+                _node(
+                    "n_llm_fix", "universal_llm", "middle", 1560, 460,
+                    system_prompt=TECH_SUPPORT_PROMPT,
+                    streaming=False,
+                    temperature=0.3,
+                    max_tokens=900,
+                    turn_context_framing="trailing_system",
+                ),
+                _node(
+                    "n_critic", "output_critic", "middle", 1810, 460,
+                    rubric_prompt=(
+                        "Review this customer support reply for clarity and safety: "
+                        "(1) Steps must be numbered, plain-language, and directly answer the user's issue. "
+                        "(2) Any factory reset, uninstall, or data-clearing step MUST include a clear backup warning. "
+                        "Reply PASS if safe and clear, otherwise return an improved version."
+                    ),
+                ),
+                _node("n_out", "openai_api_egress", "edge_egress", 2080, 320, include_usage=True),
+            ],
+            "edges": [
+                _edge("e1", "n_in", "text_output", "n_guard", "text_input"),
+                _edge("e_blk", "n_guard", "blocked", "n_out", "text_input"),
+                _edge("e2", "n_guard", "allowed", "n_persona", "text_input"),
+                _edge("e3", "n_guard", "allowed", "n_wm", "retrieval_input"),
+                _edge("e4", "n_guard", "allowed", "n_state", "read_input"),
+                _edge("e5", "n_guard", "allowed", "n_prog", "read_input"),
+                _edge("e6", "n_guard", "allowed", "n_emo", "text_input"),
+                _edge("e7", "n_guard", "allowed", "n_local", "text_input"),
+                _edge("e8", "n_guard", "allowed", "n_qr", "text_input"),
+                _edge("e9", "n_qr", "text_output", "n_rag", "text_input"),
+                _edge("e10", "n_persona", "text_output", "n_merge", "text_input"),
+                _edge("e11", "n_wm", "retrieval_output", "n_merge", "text_input"),
+                _edge("e12", "n_state", "read_output", "n_merge", "text_input"),
+                _edge("e13", "n_prog", "read_output", "n_merge", "text_input"),
+                _edge("e14", "n_emo", "text_output", "n_merge", "text_input"),
+                _edge("e15", "n_local", "text_output", "n_merge", "text_input"),
+                _edge("e16", "n_rag", "text_output", "n_merge", "text_input"),
+                _edge("e17", "n_merge", "text_output", "n_router", "text_input"),
+                _edge("e18", "n_router", "route_1", "n_llm_diag", "text_input"),
+                _edge("e19", "n_router", "default", "n_llm_fix", "text_input"),
+                _edge("e20", "n_llm_diag", "text_output", "n_out", "text_input"),
+                _edge("e21", "n_llm_diag", "text_output", "n_wm", "updater_input"),
+                _edge("e22", "n_llm_diag", "text_output", "n_state", "update_input"),
+                _edge("e23", "n_llm_diag", "text_output", "n_prog", "update_input"),
+                _edge("e24", "n_llm_fix", "text_output", "n_critic", "text_input"),
+                _edge("e25", "n_critic", "text_output", "n_out", "text_input"),
+                _edge("e26", "n_critic", "text_output", "n_wm", "updater_input"),
+                _edge("e27", "n_critic", "text_output", "n_state", "update_input"),
+                _edge("e28", "n_critic", "text_output", "n_prog", "update_input"),
+            ],
+        },
+    },
+    {
+        "id": "rag_specialist",
+        "name": "RAG Knowledge Specialist",
+        "description": "Working Memory + Query Rewriter + Knowledge Base Search + Primary/Failover LLM.",
+        "default_slug": "knowledge-specialist",
+        "dag_json": {
+            "nodes": [
+                _node("n_in", "openai_api_ingress", "edge_ingress", 60, 200, model_slug="knowledge-specialist", history_mode="auto"),
+                _node("n_wm", "working_memory", "middle", 320, 200, memory_scope="session_isolated", guaranteed_pairs=5),
+                _node("n_qr", "query_rewriter", "middle", 580, 200, max_history_turns=4),
+                _node("n_rag", "rag_retrieval", "middle", 840, 200, top_k=5, min_score=0.15, memory_scope="pipeline_global"),
+                _node("n_llm", "universal_llm", "middle", 1100, 200, system_prompt=RAG_SPECIALIST_PROMPT, streaming=True, temperature=0.3),
+                _node("n_out", "openai_api_egress", "edge_egress", 1380, 200, include_usage=True),
+            ],
+            "edges": [
+                _edge("e1", "n_in", "text_output", "n_wm", "retrieval_input"),
+                _edge("e2", "n_wm", "retrieval_output", "n_qr", "text_input"),
+                _edge("e3", "n_qr", "text_output", "n_rag", "text_input"),
+                _edge("e4", "n_rag", "text_output", "n_llm", "text_input"),
+                _edge("e5", "n_llm", "text_output", "n_out", "text_input"),
+                _edge("e6", "n_llm", "text_output", "n_wm", "updater_input"),
+            ],
+        },
+    },
+    {
+        "id": "simple_role",
+        "name": "Simple Role Assistant",
+        "description": "Minimal Role/Persona + LLM + OpenAI API Input/Output.",
+        "default_slug": "role-assistant",
+        "dag_json": {
+            "nodes": [
+                _node("n_in", "openai_api_ingress", "edge_ingress", 80, 180, model_slug="role-assistant", history_mode="auto"),
+                _node("n_persona", "persona", "middle", 360, 180, character_definition="You are a concise, expert software engineering mentor."),
+                _node("n_llm", "universal_llm", "middle", 640, 180, system_prompt=GENERAL_ASSISTANT_PROMPT, streaming=True, temperature=0.7),
+                _node("n_out", "openai_api_egress", "edge_egress", 920, 180, include_usage=True),
+            ],
+            "edges": [
+                _edge("e1", "n_in", "text_output", "n_persona", "text_input"),
+                _edge("e2", "n_persona", "text_output", "n_llm", "text_input"),
+                _edge("e3", "n_llm", "text_output", "n_out", "text_input"),
+            ],
+        },
+    },
+    {
+        "id": "blank",
+        "name": "Blank OpenAI Pipeline",
+        "description": "Bare minimum OpenAI API Input → LLM Processor → OpenAI API Output.",
+        "default_slug": "custom-model",
+        "dag_json": {
+            "nodes": [
+                _node("n_in", "openai_api_ingress", "edge_ingress", 100, 180, model_slug="custom-model", history_mode="auto"),
+                _node("n_llm", "universal_llm", "middle", 420, 180, system_prompt=GENERAL_ASSISTANT_PROMPT, streaming=True),
+                _node("n_out", "openai_api_egress", "edge_egress", 740, 180, include_usage=True),
+            ],
+            "edges": [
+                _edge("e1", "n_in", "text_output", "n_llm", "text_input"),
+                _edge("e2", "n_llm", "text_output", "n_out", "text_input"),
+            ],
+        },
+    },
+]
+
+
+def get_template(template_id: str) -> Optional[Dict[str, Any]]:
+    for tpl in TEMPLATES:
+        if tpl["id"] == template_id:
+            return copy.deepcopy(tpl)
+    return None
