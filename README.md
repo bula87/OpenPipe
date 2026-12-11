@@ -33,6 +33,15 @@ Connect any OpenAI SDK, CLI tool, Open WebUI, mobile client, or use OpenPipe's b
 
 ## Quick Start (Docker Compose)
 
+**Option 1 — Pull pre-built images (fastest, no build required):**
+```bash
+curl -O https://raw.githubusercontent.com/bula87/OpenPipe/main/docker-compose.ghcr.yml
+curl -O https://raw.githubusercontent.com/bula87/OpenPipe/main/.env.example
+cp .env.example .env
+docker compose -f docker-compose.ghcr.yml up -d
+```
+
+**Option 2 — Build from source:**
 ```bash
 git clone https://github.com/bula87/OpenPipe.git
 cd OpenPipe

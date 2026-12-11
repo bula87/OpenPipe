@@ -1,0 +1,65 @@
+# Pre-built multi-arch (amd64/arm64) OpenPipe deployment using GitHub Container Registry images.
+# No source clone or local build required:
+#   curl -O https://raw.githubusercontent.com/bula87/OpenPipe/main/docker-compose.ghcr.yml
+#   docker compose -f docker-compose.ghcr.yml up -d
+#
+# Tip for NAS Docker UIs (UGreen, Synology, TrueNAS): replace the ${VAR:-...} placeholders
+# below with your literal values if your NAS UI does not support a separate .env file.
+
+services:
+  backend:
+    image: ghcr.io/bula87/openpipe-backend:latest
+    container_name: openpipe-backend
+    expose:
+      - "8000"
+    environment:
+      - OPENPIPE_DATA_DIR=/app/data
+      - DATABASE_URL=${DATABASE_URL:-sqlite:////app/data/openpipe.db}
+      - DEBUG=${DEBUG:-false}
+      - ALLOW_OPEN_API_WITHOUT_KEYS=${ALLOW_OPEN_API_WITHOUT_KEYS:-false}
+      - OPENPIPE_ADMIN_PASSWORD=${OPENPIPE_ADMIN_PASSWORD:-}
+      - OPENPIPE_ADMIN_TOKEN=${OPENPIPE_ADMIN_TOKEN:-}
+      - OPENPIPE_SECRET_KEY=${OPENPIPE_SECRET_KEY:-}
+      - OPENPIPE_ENCRYPTION_KEY=${OPENPIPE_ENCRYPTION_KEY:-}
+      - OPENPIPE_ALLOW_PRIVATE_URLS=${OPENPIPE_ALLOW_PRIVATE_URLS:-false}
+      - RATE_LIMIT_CHAT_PER_MIN=${RATE_LIMIT_CHAT_PER_MIN:-60}
+      - RATE_LIMIT_MODELS_PER_MIN=${RATE_LIMIT_MODELS_PER_MIN:-120}
+    volumes:
+      - openpipe_data:/app/data
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    image: ghcr.io/bula87/openpipe-frontend:latest
+    container_name: openpipe-frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - NET_BIND_SERVICE
+      - DAC_OVERRIDE
+
+volumes:
+  openpipe_data:
