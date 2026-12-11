@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { api, type ProviderRow } from '../../api/client';
 import { confirmDialog } from '../../store/useDialogStore';
+import { useI18n } from '../../i18n';
 
 const QUICK_PRESETS = [
   { label: 'OpenAI', base_url: 'https://api.openai.com/v1', model: 'gpt-4o-mini', type: 'llm' },
@@ -249,6 +250,7 @@ const ModelSelectorField: React.FC<ModelSelectorFieldProps> = ({
 };
 
 export const ProvidersPage: React.FC = () => {
+  const { t } = useI18n();
   const [providers, setProviders] = useState<ProviderRow[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [name, setName] = useState('');
@@ -335,16 +337,14 @@ export const ProvidersPage: React.FC = () => {
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-5 sm:space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1E1D1B]">Providers</h1>
-          <p className="text-xs sm:text-sm text-[#6E6A63] mt-1">
-            Configure upstream OpenAI-compatible LLM and Embedding providers. Pair any two as Primary + Failover on pipeline nodes.
-          </p>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1E1D1B]">{t('providers.title')}</h1>
+          <p className="text-xs sm:text-sm text-[#6E6A63] mt-1">{t('providers.subtitle')}</p>
         </div>
         <button
           onClick={() => setModalOpen(true)}
           className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#21201E] hover:bg-[#33312E] text-sm font-medium text-white shadow-sm transition-colors w-full sm:w-auto"
         >
-          <Plus className="w-4 h-4" /> Add Provider
+          <Plus className="w-4 h-4" /> {t('providers.addProvider')}
         </button>
       </div>
 
@@ -383,13 +383,13 @@ export const ProvidersPage: React.FC = () => {
                     onClick={() => testProvider(p.id)}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F7F5F0] hover:bg-[#EFEAE0] text-xs font-medium text-[#1E1D1B] transition-colors"
                   >
-                    <Zap className="w-3.5 h-3.5 text-[#E57A42]" /> Test Connection
+                    <Zap className="w-3.5 h-3.5 text-[#E57A42]" /> {t('providers.testConnection')}
                   </button>
                   <button
                     onClick={() => openChangeModel(p)}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFF4ED] hover:bg-[#F7945E] text-xs font-medium text-[#D4622A] hover:text-white border border-[#FADAC5] hover:border-[#F7945E] transition-colors"
                   >
-                    <Pencil className="w-3 h-3" /> Change Model
+                    <Pencil className="w-3 h-3" /> {t('providers.changeModel')}
                   </button>
                 </div>
                 <button

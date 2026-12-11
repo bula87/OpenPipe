@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Lock, ShieldCheck, ArrowRight, AlertCircle } from 'lucide-react';
 import { api, AuthStatus } from '../../api/client';
+import { LanguageSwitcher } from '../../components/LanguageSwitcher';
+import { useI18n } from '../../i18n';
 
 interface LoginPageProps {
   configured: boolean;
@@ -8,6 +10,7 @@ interface LoginPageProps {
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ configured, onAuthenticated }) => {
+  const { t } = useI18n();
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [setupCode, setSetupCode] = useState('');
@@ -20,11 +23,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ configured, onAuthenticate
 
     if (!configured) {
       if (password.length < 10) {
-        setError('Admin password must be at least 10 characters.');
+        setError(t('auth.errMinLength'));
         return;
       }
       if (password !== confirmPassword) {
-        setError('Passwords do not match.');
+        setError(t('auth.errMismatch'));
         return;
       }
     }
@@ -42,14 +45,18 @@ export const LoginPage: React.FC<LoginPageProps> = ({ configured, onAuthenticate
       onAuthenticated(data);
     } catch (err: any) {
       const detail = err?.response?.data?.detail;
-      setError(typeof detail === 'string' ? detail : 'Authentication failed. Please try again.');
+      setError(typeof detail === 'string' ? detail : t('auth.errFailed'));
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-[100dvh] w-screen bg-[#F7F5F0] text-[#1E1D1B] flex items-center justify-center p-4">
+    <div className="min-h-[100dvh] w-screen bg-[#F7F5F0] text-[#1E1D1B] flex items-center justify-center p-4 relative">
+      <div className="absolute top-4 right-4">
+        <LanguageSwitcher compact />
+      </div>
+
       <div className="w-full max-w-md bg-white border border-[#EAE4DA] rounded-3xl shadow-soft p-7 sm:p-8 space-y-6">
         <div className="flex flex-col items-center text-center space-y-3">
           <div className="w-12 h-12 rounded-2xl bg-[#21201E] flex items-center justify-center text-base font-bold text-[#F7945E] shadow-card">
@@ -57,12 +64,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ configured, onAuthenticate
           </div>
           <div>
             <h1 className="text-xl font-bold tracking-tight text-[#1E1D1B]">
-              {configured ? 'OpenPipe Studio' : 'Set Up Admin Password'}
+              {configured ? t('auth.studioTitle') : t('auth.setupTitle')}
             </h1>
             <p className="text-xs text-[#6E6A63] mt-1 leading-relaxed">
-              {configured
-                ? 'Sign in with your administrator password to manage pipelines, providers, and API keys.'
-                : 'Create an administrator password to lock down Studio management APIs before exposing OpenPipe.'}
+              {configured ? t('auth.loginSubtitle') : t('auth.setupSubtitle')}
             </p>
           </div>
         </div>
@@ -70,7 +75,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ configured, onAuthenticate
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
             <label htmlFor="admin-password" className="block text-xs font-semibold text-[#3C3A36]">
-              {configured ? 'Admin Password' : 'New Admin Password'}
+              {configured ? t('auth.adminPassword') : t('auth.newAdminPassword')}
             </label>
             <div className="relative">
               <Lock className="w-4 h-4 text-[#9A948A] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -82,7 +87,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ configured, onAuthenticate
                 autoFocus
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder={configured ? 'Enter admin password' : 'Minimum 10 characters'}
+                placeholder={configured ? t('auth.enterPasswordPlaceholder') : t('auth.minCharsPlaceholder')}
                 className="w-full pl-10 pr-3.5 py-2.5 rounded-2xl border border-[#E2DBD0] bg-[#FAF8F4] text-sm text-[#1E1D1B] placeholder:text-[#A49E94] focus:outline-none focus:border-[#F7945E] focus:bg-white transition-colors"
               />
             </div>
@@ -91,7 +96,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ configured, onAuthenticate
           {!configured && (
             <div className="space-y-1.5">
               <label htmlFor="setup-code" className="block text-xs font-semibold text-[#3C3A36]">
-                Setup Code
+                {t('auth.setupCode')}
               </label>
               <input
                 id="setup-code"
@@ -100,20 +105,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({ configured, onAuthenticate
                 required
                 value={setupCode}
                 onChange={(e) => setSetupCode(e.target.value)}
-                placeholder="From server logs"
+                placeholder={t('auth.setupCodePlaceholder')}
                 className="w-full px-3.5 py-2.5 rounded-2xl border border-[#E2DBD0] bg-[#FAF8F4] text-sm font-mono text-[#1E1D1B] placeholder:text-[#A49E94] focus:outline-none focus:border-[#F7945E] focus:bg-white transition-colors"
               />
-              <p className="text-[11px] text-[#8E887E]">
-                Run <code className="text-[#E57A42]">docker compose logs backend | grep "SETUP CODE"</code> to get it. This
-                proves you control the server.
-              </p>
+              <p className="text-[11px] text-[#8E887E]">{t('auth.setupCodeHint')}</p>
             </div>
           )}
 
           {!configured && (
             <div className="space-y-1.5">
               <label htmlFor="confirm-password" className="block text-xs font-semibold text-[#3C3A36]">
-                Confirm Password
+                {t('auth.confirmPassword')}
               </label>
               <div className="relative">
                 <ShieldCheck className="w-4 h-4 text-[#9A948A] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -124,7 +126,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ configured, onAuthenticate
                   required
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Re-enter password"
+                  placeholder={t('auth.reenterPasswordPlaceholder')}
                   className="w-full pl-10 pr-3.5 py-2.5 rounded-2xl border border-[#E2DBD0] bg-[#FAF8F4] text-sm text-[#1E1D1B] placeholder:text-[#A49E94] focus:outline-none focus:border-[#F7945E] focus:bg-white transition-colors"
                 />
               </div>
@@ -146,20 +148,18 @@ export const LoginPage: React.FC<LoginPageProps> = ({ configured, onAuthenticate
             <span>
               {submitting
                 ? configured
-                  ? 'Signing in...'
-                  : 'Saving password...'
+                  ? t('auth.signingIn')
+                  : t('auth.savingPassword')
                 : configured
-                  ? 'Sign In'
-                  : 'Create Admin Password'}
+                  ? t('auth.signIn')
+                  : t('auth.createPassword')}
             </span>
             <ArrowRight className="w-4 h-4 text-[#F7945E]" />
           </button>
         </form>
 
         <div className="pt-2 border-t border-[#F0EAE0] text-center">
-          <p className="text-[11px] text-[#8E887E]">
-            External clients authenticate separately via <code className="text-[#E57A42]">/v1/*</code> API keys.
-          </p>
+          <p className="text-[11px] text-[#8E887E]">{t('auth.footerNote')}</p>
         </div>
       </div>
     </div>

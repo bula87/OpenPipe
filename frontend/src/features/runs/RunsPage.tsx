@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Activity, AlertTriangle, RefreshCw } from 'lucide-react';
 import { api, type RunTrace } from '../../api/client';
+import { useI18n } from '../../i18n';
 
 export const RunsPage: React.FC = () => {
+  const { t } = useI18n();
   const [runs, setRuns] = useState<any[]>([]);
   const [selected, setSelected] = useState<RunTrace | null>(null);
 
@@ -24,17 +26,17 @@ export const RunsPage: React.FC = () => {
     <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-5 sm:space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Runs & Execution Traces</h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">Inspect node timings, failover events, and token usage for every /v1/chat/completions call.</p>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{t('runs.title')}</h1>
+          <p className="text-xs sm:text-sm text-slate-400 mt-1">{t('runs.subtitle')}</p>
         </div>
         <button onClick={refresh} className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs w-full sm:w-auto">
-          <RefreshCw className="w-3.5 h-3.5" /> Refresh
+          <RefreshCw className="w-3.5 h-3.5" /> {t('runs.refresh')}
         </button>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-2">
-          {runs.length === 0 && <div className="text-sm text-slate-500">No runs recorded yet.</div>}
+          {runs.length === 0 && <div className="text-sm text-slate-500">{t('runs.empty')}</div>}
           {runs.map((r) => (
             <div
               key={r.run_id}

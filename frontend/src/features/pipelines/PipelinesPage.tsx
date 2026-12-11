@@ -3,8 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { Copy, Play, Plus, Sparkles, Trash2, Workflow } from 'lucide-react';
 import { api, type PipelineRow, type PipelineTemplate } from '../../api/client';
 import { confirmDialog } from '../../store/useDialogStore';
+import { useI18n } from '../../i18n';
 
 export const PipelinesPage: React.FC = () => {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [pipelines, setPipelines] = useState<PipelineRow[]>([]);
   const [templates, setTemplates] = useState<PipelineTemplate[]>([]);
@@ -71,17 +73,14 @@ export const PipelinesPage: React.FC = () => {
     <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-5 sm:space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Pipelines</h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Each enabled pipeline with an OpenAI API Input node is exposed as a selectable model on{' '}
-            <code className="text-emerald-400">/v1/models</code>.
-          </p>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{t('pipelines.title')}</h1>
+          <p className="text-xs sm:text-sm text-slate-400 mt-1">{t('pipelines.subtitle')}</p>
         </div>
         <button
           onClick={() => setModalOpen(true)}
           className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium text-white shadow w-full sm:w-auto"
         >
-          <Plus className="w-4 h-4" /> New Pipeline
+          <Plus className="w-4 h-4" /> {t('pipelines.fromTemplate')}
         </button>
       </div>
 
@@ -126,7 +125,7 @@ export const PipelinesPage: React.FC = () => {
                         : 'bg-slate-800 text-slate-400 border-slate-700'
                     }`}
                   >
-                    {p.is_enabled ? 'Enabled' : 'Disabled'}
+                    {p.is_enabled ? t('common.enabled') : t('common.disabled')}
                   </button>
                 </div>
                 {p.description && <p className="text-xs text-slate-400 line-clamp-2">{p.description}</p>}

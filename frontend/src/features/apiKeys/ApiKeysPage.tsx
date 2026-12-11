@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Gauge, KeyRound, Pencil, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
 import { api, type ApiKeyRow, type PipelineRow } from '../../api/client';
+import { useI18n } from '../../i18n';
 import { confirmDialog } from '../../store/useDialogStore';
 
 interface PipelineModelOption {
@@ -111,6 +112,7 @@ const PipelineAccessPicker: React.FC<{
 };
 
 export const ApiKeysPage: React.FC = () => {
+  const { t } = useI18n();
   const [keys, setKeys] = useState<ApiKeyRow[]>([]);
   const [pipelines, setPipelines] = useState<PipelineRow[]>([]);
   const [allowOpen, setAllowOpen] = useState(false);
@@ -238,9 +240,9 @@ export const ApiKeysPage: React.FC = () => {
 
   const remove = async (id: string) => {
     const ok = await confirmDialog({
-      title: 'Revoke API Key?',
-      message: 'This API key will immediately stop working for any connected OpenAI clients.',
-      confirmLabel: 'Revoke & Delete',
+      title: t('apiKeys.revokeTitle'),
+      message: t('apiKeys.revokeBody'),
+      confirmLabel: t('apiKeys.revokeConfirm'),
       variant: 'danger',
     });
     if (!ok) return;
@@ -254,11 +256,8 @@ export const ApiKeysPage: React.FC = () => {
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-5 sm:space-y-6">
       <div>
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1E1D1B]">API Keys &amp; Gateway Access</h1>
-        <p className="text-xs sm:text-sm text-[#6E6A63] mt-1">
-          Protect <code className="px-1.5 py-0.5 rounded bg-[#FFF4ED] text-[#C85F28] font-mono text-xs">/v1/models</code> and{' '}
-          <code className="px-1.5 py-0.5 rounded bg-[#FFF4ED] text-[#C85F28] font-mono text-xs">/v1/chat/completions</code> with Bearer tokens, pipeline scopes, and rate limits.
-        </p>
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1E1D1B]">{t('apiKeys.title')}</h1>
+        <p className="text-xs sm:text-sm text-[#6E6A63] mt-1">{t('apiKeys.subtitle')}</p>
       </div>
 
       {/* Global Default Rate Limits */}
@@ -272,10 +271,8 @@ export const ApiKeysPage: React.FC = () => {
               <Gauge className="w-4 h-4" />
             </span>
             <div>
-              <h2 className="text-sm font-bold text-[#1E1D1B]">Global Default Rate Limits</h2>
-              <p className="text-xs text-[#6E6A63] mt-0.5">
-                Applied per API key unless overridden below. Set to <code className="font-mono">0</code> for unlimited.
-              </p>
+              <h2 className="text-sm font-bold text-[#1E1D1B]">{t('apiKeys.globalLimitsTitle')}</h2>
+              <p className="text-xs text-[#6E6A63] mt-0.5">{t('apiKeys.globalLimitsSubtitle')}</p>
             </div>
           </div>
 
@@ -286,19 +283,19 @@ export const ApiKeysPage: React.FC = () => {
           >
             {savedGlobalLimits ? (
               <>
-                <Check className="w-3.5 h-3.5 text-[#4CA976]" /> Saved
+                <Check className="w-3.5 h-3.5 text-[#4CA976]" /> {t('common.saved')}
               </>
             ) : savingGlobalLimits ? (
-              'Saving…'
+              t('common.saving')
             ) : (
-              'Save Limits'
+              t('apiKeys.saveLimits')
             )}
           </button>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <label className="space-y-1">
-            <span className="block text-xs font-medium text-[#54514B]">Chat requests / min</span>
+            <span className="block text-xs font-medium text-[#54514B]">{t('apiKeys.chatPerMin')}</span>
             <input
               type="number"
               min={0}
@@ -309,7 +306,7 @@ export const ApiKeysPage: React.FC = () => {
             />
           </label>
           <label className="space-y-1">
-            <span className="block text-xs font-medium text-[#54514B]">Chat requests / day</span>
+            <span className="block text-xs font-medium text-[#54514B]">{t('apiKeys.chatPerDay')}</span>
             <input
               type="number"
               min={0}
@@ -320,7 +317,7 @@ export const ApiKeysPage: React.FC = () => {
             />
           </label>
           <label className="space-y-1">
-            <span className="block text-xs font-medium text-[#54514B]">Models list / min</span>
+            <span className="block text-xs font-medium text-[#54514B]">{t('apiKeys.modelsPerMin')}</span>
             <input
               type="number"
               min={0}
@@ -341,10 +338,8 @@ export const ApiKeysPage: React.FC = () => {
           className="accent-[#F7945E] w-4 h-4 shrink-0"
         />
         <div>
-          <div className="text-sm font-semibold text-[#1E1D1B]">Allow open local access when zero active API keys exist</div>
-          <div className="text-xs text-[#6E6A63]">
-            Keep disabled for internet deployments. Once any API key exists, Bearer authentication is always enforced on <code className="font-mono">/v1/*</code>.
-          </div>
+          <div className="text-sm font-semibold text-[#1E1D1B]">{t('apiKeys.allowOpenTitle')}</div>
+          <div className="text-xs text-[#6E6A63]">{t('apiKeys.allowOpenDesc')}</div>
         </div>
       </label>
 
@@ -358,14 +353,14 @@ export const ApiKeysPage: React.FC = () => {
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Key name (e.g. Open WebUI, Cursor, Personal Script)"
+            placeholder={t('apiKeys.keyNamePlaceholder')}
             className="flex-1 rounded-2xl border border-[#E5DFD5] bg-[#FAF8F4] focus:bg-white focus:border-[#F7945E] focus:outline-none px-3.5 py-2.5 text-sm text-[#1E1D1B]"
           />
           <button
             type="submit"
             className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#21201E] hover:bg-[#353330] text-sm font-semibold text-white shadow-sm w-full sm:w-auto shrink-0 transition-colors"
           >
-            <Plus className="w-4 h-4 text-[#F7945E]" /> Create Key
+            <Plus className="w-4 h-4 text-[#F7945E]" /> {t('apiKeys.createKey')}
           </button>
         </div>
 
@@ -492,7 +487,7 @@ export const ApiKeysPage: React.FC = () => {
                   onClick={() => openEditKey(k)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#EAE4DA] bg-[#FAF8F4] hover:border-[#F7945E] text-xs font-semibold text-[#5C5852] hover:text-[#D4622A] transition-colors"
                 >
-                  <Pencil className="w-3 h-3" /> Edit Access &amp; Limits
+                  <Pencil className="w-3 h-3" /> {t('apiKeys.editAccessLimits')}
                 </button>
                 <button
                   type="button"

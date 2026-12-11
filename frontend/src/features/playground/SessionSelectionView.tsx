@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { ChatSessionSummary } from '../../api/client';
 import { confirmDialog } from '../../store/useDialogStore';
+import { useI18n } from '../../i18n';
 import { NewChatModal, type ExposedModel } from './NewChatModal';
 import { formatRelativeTime, stripPreviewMarkdown } from './chatUtils';
 
@@ -43,6 +44,7 @@ export const SessionSelectionView: React.FC<SessionSelectionViewProps> = ({
   onTogglePin,
   onDeleteSession,
 }) => {
+  const { t } = useI18n();
   const [search, setSearch] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
@@ -72,13 +74,13 @@ export const SessionSelectionView: React.FC<SessionSelectionViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1E1D1B]">Chats</h1>
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1E1D1B]">{t('chat.title')}</h1>
               <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-[#FFF4ED] border border-[#FCCCA9] text-[#C85F28]">
                 {sessions.length}
               </span>
             </div>
             <p className="text-xs sm:text-sm text-[#6E6A63] mt-0.5">
-              Select a saved session to continue, or start a new chat with any enabled pipeline.
+              {t('chat.subtitle')}
             </p>
           </div>
           <button
@@ -86,7 +88,7 @@ export const SessionSelectionView: React.FC<SessionSelectionViewProps> = ({
             onClick={onOpenNewChatModal}
             className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#21201E] hover:bg-[#353330] text-white text-sm font-semibold shadow-card transition-colors w-full sm:w-auto"
           >
-            <MessageSquarePlus className="w-4 h-4 text-[#F7945E]" /> New Chat
+            <MessageSquarePlus className="w-4 h-4 text-[#F7945E]" /> {t('chat.newChat')}
           </button>
         </div>
 
@@ -96,23 +98,23 @@ export const SessionSelectionView: React.FC<SessionSelectionViewProps> = ({
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search sessions by title, pipeline, or message…"
+              placeholder={t('chat.searchPlaceholder')}
               className="w-full rounded-full border border-[#EAE4DA] bg-white pl-10 pr-4 py-2.5 text-sm text-[#1E1D1B] placeholder:text-[#9A948A] shadow-card focus:border-[#F7945E] focus:outline-none"
             />
           </div>
         )}
 
         {sessionsLoading && sessions.length === 0 ? (
-          <div className="py-16 text-center text-sm text-[#7A746B]">Loading your saved chats…</div>
+          <div className="py-16 text-center text-sm text-[#7A746B]">{t('chat.loadingSessions')}</div>
         ) : sessions.length === 0 ? (
           <div className="max-w-md mx-auto pt-8 text-center space-y-5">
             <div className="w-14 h-14 rounded-3xl bg-white border border-[#EAE4DA] shadow-soft mx-auto flex items-center justify-center text-[#F7945E]">
               <MessageSquarePlus className="w-7 h-7" />
             </div>
             <div className="space-y-1.5">
-              <p className="text-base font-bold text-[#1E1D1B]">No chats yet</p>
+              <p className="text-base font-bold text-[#1E1D1B]">{t('chat.noChatsYet')}</p>
               <p className="text-xs text-[#6E6A63] leading-relaxed">
-                Pick a pipeline below to start your first saved chat session with memory, progression, and quizzes.
+                {t('chat.noChatsDesc')}
               </p>
             </div>
             {models.length > 0 ? (
@@ -143,13 +145,13 @@ export const SessionSelectionView: React.FC<SessionSelectionViewProps> = ({
                 onClick={onOpenNewChatModal}
                 className="px-5 py-2.5 rounded-full bg-[#21201E] hover:bg-[#353330] text-white text-xs font-semibold shadow-card"
               >
-                Choose Pipeline
+                {t('chat.choosePipeline')}
               </button>
             )}
           </div>
         ) : filteredSessions.length === 0 ? (
           <div className="py-12 text-center text-sm text-[#7A746B]">
-            No chats match &ldquo;{search}&rdquo;.
+            {t('chat.noMatch', { query: search })}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">

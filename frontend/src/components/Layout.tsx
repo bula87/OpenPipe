@@ -14,19 +14,22 @@ import {
   Workflow,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { LanguageSwitcher } from './LanguageSwitcher';
+import { useI18n, type TranslationKey } from '../i18n';
 
-const NAV = [
-  { to: '/pipelines', label: 'Pipelines', shortLabel: 'Pipes', icon: Workflow },
-  { to: '/playground', label: 'Chat', shortLabel: 'Chat', icon: MessageSquare },
-  { to: '/knowledge-bases', label: 'Knowledge Bases', shortLabel: 'KBs', icon: BookOpen },
-  { to: '/providers', label: 'Providers', shortLabel: 'Models', icon: Cpu },
-  { to: '/api-keys', label: 'API Keys', shortLabel: 'Keys', icon: KeyRound },
-  { to: '/runs', label: 'Runs & Traces', shortLabel: 'Runs', icon: Activity },
+const NAV: { to: string; labelKey: TranslationKey; shortLabelKey: TranslationKey; icon: React.ComponentType<{ className?: string }> }[] = [
+  { to: '/pipelines', labelKey: 'nav.pipelines', shortLabelKey: 'nav.pipelinesShort', icon: Workflow },
+  { to: '/playground', labelKey: 'nav.chat', shortLabelKey: 'nav.chatShort', icon: MessageSquare },
+  { to: '/knowledge-bases', labelKey: 'nav.knowledgeBases', shortLabelKey: 'nav.knowledgeBasesShort', icon: BookOpen },
+  { to: '/providers', labelKey: 'nav.providers', shortLabelKey: 'nav.providersShort', icon: Cpu },
+  { to: '/api-keys', labelKey: 'nav.apiKeys', shortLabelKey: 'nav.apiKeysShort', icon: KeyRound },
+  { to: '/runs', labelKey: 'nav.runs', shortLabelKey: 'nav.runsShort', icon: Activity },
 ];
 
 const DESKTOP_NAV_STORAGE_KEY = 'openpipe_desktop_nav_open';
 
 export const Layout: React.FC = () => {
+  const { t } = useI18n();
   const location = useLocation();
   const isMobileImmersiveChat =
     location.pathname.startsWith('/playground') && new URLSearchParams(location.search).has('session');
@@ -168,8 +171,8 @@ export const Layout: React.FC = () => {
             <button
               type="button"
               onClick={() => toggleDesktopNav(false)}
-              title="Hide navigation sidebar"
-              aria-label="Hide navigation sidebar"
+              title={t('nav.hideSidebar')}
+              aria-label={t('nav.hideSidebar')}
               className="p-2 rounded-full border border-transparent hover:border-[#EAE4DA] hover:bg-white text-[#7A746B] hover:text-[#1E1D1B] transition-colors shrink-0"
             >
               <PanelLeftClose className="w-4 h-4" />
@@ -177,7 +180,7 @@ export const Layout: React.FC = () => {
           </div>
 
           <nav className="flex-1 px-3 py-1 space-y-1">
-            {NAV.map(({ to, label, icon: Icon }) => (
+            {NAV.map(({ to, labelKey, icon: Icon }) => (
               <NavLink
                 key={to}
                 to={to}
@@ -198,16 +201,17 @@ export const Layout: React.FC = () => {
                     >
                       <Icon className="w-4 h-4 shrink-0" />
                     </span>
-                    <span>{label}</span>
+                    <span>{t(labelKey)}</span>
                   </>
                 )}
               </NavLink>
             ))}
           </nav>
 
-          <div className="p-4">
+          <div className="p-4 space-y-2.5">
+            <LanguageSwitcher />
             <div className="rounded-2xl bg-white border border-[#EAE4DA] px-3.5 py-2.5 flex items-center justify-between text-[11px] shadow-card">
-              <span className="text-[#7A746B] font-medium">OpenAI API</span>
+              <span className="text-[#7A746B] font-medium">{t('nav.gatewayPrefix')}</span>
               <code className="text-[#E57A42] bg-[#FFF4ED] border border-[#FCCCA9]/70 px-2 py-0.5 rounded-full font-semibold">
                 /v1
               </code>
@@ -215,10 +219,10 @@ export const Layout: React.FC = () => {
             <button
               type="button"
               onClick={handleSignOut}
-              className="mt-2.5 w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#EAE4DA] bg-white hover:bg-[#FFF4ED] hover:border-[#F7945E] text-xs font-medium text-[#6E6A63] hover:text-[#1E1D1B] transition-colors"
+              className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#EAE4DA] bg-white hover:bg-[#FFF4ED] hover:border-[#F7945E] text-xs font-medium text-[#6E6A63] hover:text-[#1E1D1B] transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Sign out</span>
+              <span>{t('nav.signOut')}</span>
             </button>
           </div>
         </aside>
@@ -230,20 +234,20 @@ export const Layout: React.FC = () => {
           <button
             type="button"
             onClick={() => toggleDesktopNav(true)}
-            title="Show navigation sidebar"
-            aria-label="Show navigation sidebar"
+            title={t('nav.showSidebar')}
+            aria-label={t('nav.showSidebar')}
             className="w-9 h-9 rounded-2xl border border-[#EAE4DA] bg-white hover:bg-[#FFF4ED] hover:border-[#F7945E] text-[#6E6A63] hover:text-[#E57A42] shadow-card flex items-center justify-center transition-colors mb-2"
           >
             <PanelLeftOpen className="w-4 h-4" />
           </button>
 
           <nav className="flex-1 flex flex-col items-center gap-1.5">
-            {NAV.map(({ to, label, icon: Icon }) => (
+            {NAV.map(({ to, labelKey, icon: Icon }) => (
               <NavLink
                 key={to}
                 to={to}
-                title={label}
-                aria-label={label}
+                title={t(labelKey)}
+                aria-label={t(labelKey)}
                 className={({ isActive }) =>
                   `w-9 h-9 rounded-2xl flex items-center justify-center transition-all ${
                     isActive
@@ -259,8 +263,8 @@ export const Layout: React.FC = () => {
           <button
             type="button"
             onClick={handleSignOut}
-            title="Sign out"
-            aria-label="Sign out"
+            title={t('nav.signOut')}
+            aria-label={t('nav.signOut')}
             className="w-9 h-9 rounded-2xl border border-[#EAE4DA] bg-white hover:bg-[#FFF4ED] hover:border-[#F7945E] text-[#6E6A63] hover:text-[#E57A42] flex items-center justify-center transition-colors mt-2"
           >
             <LogOut className="w-4 h-4" />
@@ -278,14 +282,15 @@ export const Layout: React.FC = () => {
             <span className="text-sm font-bold tracking-tight text-[#1E1D1B]">OpenPipe</span>
           </div>
           <div className="flex items-center gap-2">
+            <LanguageSwitcher compact />
             <code className="text-[11px] text-[#E57A42] bg-white border border-[#EAE4DA] px-2.5 py-1 rounded-full font-semibold shadow-card">
               /v1
             </code>
             <button
               type="button"
               onClick={handleSignOut}
-              title="Sign out"
-              aria-label="Sign out"
+              title={t('nav.signOut')}
+              aria-label={t('nav.signOut')}
               className="w-8 h-8 rounded-xl border border-[#EAE4DA] bg-white text-[#6E6A63] hover:text-[#E57A42] flex items-center justify-center shadow-card"
             >
               <LogOut className="w-3.5 h-3.5" />
@@ -394,7 +399,7 @@ export const Layout: React.FC = () => {
             </button>
           )}
           <div className="grid grid-cols-6 items-center">
-            {NAV.map(({ to, shortLabel, icon: Icon }) => (
+            {NAV.map(({ to, shortLabelKey, icon: Icon }) => (
               <NavLink
                 key={to}
                 to={to}
@@ -416,7 +421,7 @@ export const Layout: React.FC = () => {
                       <Icon className="w-4 h-4 shrink-0" />
                     </span>
                     <span className={`truncate max-w-full ${isActive ? 'text-[#F7945E] font-semibold' : 'text-[#8E8980]'}`}>
-                      {shortLabel}
+                      {t(shortLabelKey)}
                     </span>
                   </>
                 )}

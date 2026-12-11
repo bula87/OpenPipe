@@ -2,8 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { BookOpen, FileUp, Plus, Search, Trash2 } from 'lucide-react';
 import { api, type KnowledgeBaseRow, type ProviderRow, type RagDocRow } from '../../api/client';
 import { confirmDialog } from '../../store/useDialogStore';
+import { useI18n } from '../../i18n';
 
 export const KnowledgeBasesPage: React.FC = () => {
+  const { t } = useI18n();
   const [kbs, setKbs] = useState<KnowledgeBaseRow[]>([]);
   const [providers, setProviders] = useState<ProviderRow[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -98,22 +100,20 @@ export const KnowledgeBasesPage: React.FC = () => {
     <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-5 sm:space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Knowledge Bases (RAG)</h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Upload PDF, Markdown, TXT, or JSON reference docs (e.g. Spanish grammar rules) for Search Knowledge Base nodes.
-          </p>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{t('kb.title')}</h1>
+          <p className="text-xs sm:text-sm text-slate-400 mt-1">{t('kb.subtitle')}</p>
         </div>
         <button
           onClick={() => setCreateOpen(true)}
           className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium text-white w-full sm:w-auto"
         >
-          <Plus className="w-4 h-4" /> New Knowledge Base
+          <Plus className="w-4 h-4" /> {t('kb.newKb')}
         </button>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="space-y-2">
-          {kbs.length === 0 && <div className="text-sm text-slate-500">No knowledge bases created yet.</div>}
+          {kbs.length === 0 && <div className="text-sm text-slate-500">{t('kb.empty')}</div>}
           {kbs.map((kb) => (
             <div
               key={kb.id}
