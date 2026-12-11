@@ -6,7 +6,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import inspect as sa_inspect, select, text
+from sqlalchemy import inspect as sa_inspect
+from sqlalchemy import select, text
 
 from app.core.registry import PluginRegistry
 from app.core.security import (

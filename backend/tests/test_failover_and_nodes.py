@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import httpx
 
 from app.plugins.providers.openai import plugin as openai_mod
 from tests.test_openai_gateway import _FakeResponse, _MockHttpClient

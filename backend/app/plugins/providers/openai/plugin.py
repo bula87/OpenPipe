@@ -8,13 +8,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import time
 from typing import Any, Dict, List, Optional
 
 import httpx
 
 from app.core.llm_prompt import SYSTEM_PROMPT_PRESETS, compile_messages
-from app.core.protocol import PayloadFormat, PipelineMessage, StreamType, extract_text_data
+from app.core.protocol import PayloadFormat, PipelineMessage, StreamType
 from app.core.security import decrypt_secret, validate_outbound_url
 from app.core.trace import get_current_trace
 from app.engine.concurrency import provider_gate

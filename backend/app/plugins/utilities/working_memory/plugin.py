@@ -10,7 +10,7 @@ from sqlalchemy import desc, select, update
 
 from app.core.llm_context import merge_llm_context
 from app.core.llm_prompt import coerce_complete_chat_pairs
-from app.core.protocol import PayloadFormat, PipelineMessage, StreamType, extract_text_data, is_pipeline_error_text
+from app.core.protocol import PipelineMessage, StreamType, extract_text_data, is_pipeline_error_text
 from app.database import AsyncSessionLocal
 from app.engine.llm_helper import call_llm_batch
 from app.plugins.base import BasePlugin

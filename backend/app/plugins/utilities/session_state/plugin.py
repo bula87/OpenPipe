@@ -12,12 +12,12 @@ import json
 import logging
 import re
 from copy import deepcopy
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from sqlalchemy import select
 
 from app.core.llm_context import merge_llm_context
-from app.core.protocol import PayloadFormat, PipelineMessage, StreamType, extract_text_data, is_pipeline_error_text
+from app.core.protocol import PipelineMessage, StreamType, extract_text_data, is_pipeline_error_text
 from app.database import AsyncSessionLocal
 from app.engine.llm_helper import call_llm_batch
 from app.plugins.base import BasePlugin

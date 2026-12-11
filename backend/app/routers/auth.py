@@ -1,7 +1,6 @@
 """Admin Authentication Router (`/api/v1/auth/*`)."""
 from __future__ import annotations
 
-import hmac
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -15,7 +14,6 @@ from app.core.security import (
     clear_setup_code,
     constant_time_equals,
     create_admin_session_token,
-    get_or_create_setup_code,
     get_session_epoch,
     hash_password,
     is_admin_authenticated,

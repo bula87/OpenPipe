@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from app.schemas.plugin import IOPortDecl, LlmContextContribution, NodeManifest, PluginManifest
+
 from .presets import DEFAULT_QUESTION_TYPES, DOMAIN_PRESETS, default_stages_json
 
 

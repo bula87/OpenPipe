@@ -11,10 +11,10 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import inspect, select, text
 
 from app.core.llm_context import merge_llm_context, read_llm_context
-from app.core.protocol import PayloadFormat, PipelineMessage, StreamType, extract_text_data, is_pipeline_error_text
+from app.core.protocol import PipelineMessage, StreamType, extract_text_data, is_pipeline_error_text
 from app.database import AsyncSessionLocal, engine
 from app.plugins.base import BasePlugin, PluginStartupContext
-from app.schemas.plugin import IOPortDecl, LlmContextContribution, NodeManifest, PluginManifest
+from app.schemas.plugin import PluginManifest
 
 from .evaluator import (
     build_progression_context,
@@ -55,9 +55,6 @@ from .planner import (
     unlock_step_achievements,
 )
 from .presets import (
-    DEFAULT_QUESTION_TYPES,
-    DOMAIN_PRESETS,
-    default_stages_json,
     find_stage_index,
     parse_allowed_question_types,
     parse_stages,
@@ -638,7 +635,7 @@ class ProgressionPlugin(BasePlugin):
                             nav_handled = True
                             if nxt:
                                 turn_directive = (
-                                    f"POST-REVISIT NAVIGATION: User chose to "
+                                    "POST-REVISIT NAVIGATION: User chose to "
                                     + (
                                         f"redo the following steps sequentially, starting with Step {nxt['index']} ({nxt['title']})."
                                         if mode == "sequential"

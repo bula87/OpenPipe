@@ -1,7 +1,8 @@
 """Local Data & Clock Utility Plugin — injects current date, time, timezone, and optional location/weather."""
 from __future__ import annotations
 
-from datetime import datetime, timezone as dt_timezone
+from datetime import datetime
+from datetime import timezone as dt_timezone
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 

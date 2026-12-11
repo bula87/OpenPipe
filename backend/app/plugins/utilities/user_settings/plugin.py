@@ -218,7 +218,7 @@ async def _llm_extract_settings(
         + (f"- Additional instructions: {custom_instructions}\n" if custom_instructions else "")
     )
     payload = (
-        f"FIELDS SCHEMA:\n" + "\n".join(schema_lines) + "\n\n"
+        "FIELDS SCHEMA:\n" + "\n".join(schema_lines) + "\n\n"
         f"CURRENT VALUES:\n{json.dumps(current, ensure_ascii=False)}\n\n"
         f"USER MESSAGE:\n{user_text}"
     )
@@ -398,7 +398,6 @@ class UserSettingsPlugin(BasePlugin):
             stored = dict(row.settings_json or {}) if row else {}
             merged = {**defaults, **stored}
 
-            missing_before = compute_missing_required(fields, merged)
             changed = False
 
             # Pre-LLM extraction so downstream Persona/Progression get updated values on the SAME turn
