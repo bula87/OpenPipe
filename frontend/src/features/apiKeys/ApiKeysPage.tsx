@@ -279,7 +279,7 @@ export const ApiKeysPage: React.FC = () => {
           <button
             type="submit"
             disabled={savingGlobalLimits}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#21201E] hover:bg-[#353330] disabled:opacity-50 text-xs font-semibold text-white shadow-sm transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#21201E] hover:bg-[#353330] disabled:opacity-50 text-[13px] font-medium text-white shadow-sm transition-colors"
           >
             {savedGlobalLimits ? (
               <>
@@ -348,19 +348,19 @@ export const ApiKeysPage: React.FC = () => {
         onSubmit={createKey}
         className="rounded-3xl border border-[#EAE4DA] bg-white p-4 sm:p-5 shadow-card space-y-4"
       >
-        <div className="flex flex-col sm:flex-row gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
           <input
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder={t('apiKeys.keyNamePlaceholder')}
-            className="flex-1 rounded-2xl border border-[#E5DFD5] bg-[#FAF8F4] focus:bg-white focus:border-[#F7945E] focus:outline-none px-3.5 py-2.5 text-sm text-[#1E1D1B]"
+            className="flex-1 rounded-xl border border-[#E5DFD5] bg-[#FAF8F4] focus:bg-white focus:border-[#F7945E] focus:outline-none px-3.5 py-2 text-[13px] text-[#1E1D1B]"
           />
           <button
             type="submit"
-            className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#21201E] hover:bg-[#353330] text-sm font-semibold text-white shadow-sm w-full sm:w-auto shrink-0 transition-colors"
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#21201E] hover:bg-[#353330] text-[13px] font-medium text-white shadow-sm w-full sm:w-auto shrink-0 transition-colors"
           >
-            <Plus className="w-4 h-4 text-[#F7945E]" /> {t('apiKeys.createKey')}
+            <Plus className="w-3.5 h-3.5" /> {t('apiKeys.createKey')}
           </button>
         </div>
 
@@ -572,14 +572,14 @@ export const ApiKeysPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setEditingKey(null)}
-                className="px-4 py-2 rounded-full text-sm font-medium text-[#6E6A63] hover:bg-[#F2EFE8] transition-colors"
+                className="px-3.5 py-2 rounded-lg text-[13px] font-medium text-[#6E6A63] hover:bg-[#F2EFE8] transition-colors"
               >
                 {t('common.cancel')}
               </button>
               <button
                 type="submit"
                 disabled={savingEdit}
-                className="px-5 py-2 rounded-full bg-[#21201E] hover:bg-[#353330] disabled:opacity-50 text-sm font-semibold text-white shadow-sm transition-colors"
+                className="px-4 py-2 rounded-lg bg-[#21201E] hover:bg-[#353330] disabled:opacity-50 text-[13px] font-medium text-white shadow-sm transition-colors"
               >
                 {savingEdit ? t('common.saving') : t('apiKeys.saveChanges')}
               </button>

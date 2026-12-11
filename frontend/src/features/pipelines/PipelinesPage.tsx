@@ -78,9 +78,9 @@ export const PipelinesPage: React.FC = () => {
         </div>
         <button
           onClick={() => setModalOpen(true)}
-          className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium text-white shadow w-full sm:w-auto"
+          className="flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-[13px] font-medium text-white shadow-sm w-full sm:w-auto"
         >
-          <Plus className="w-4 h-4" /> {t('pipelines.fromTemplate')}
+          <Plus className="w-3.5 h-3.5" /> {t('pipelines.fromTemplate')}
         </button>
       </div>
 
@@ -95,9 +95,9 @@ export const PipelinesPage: React.FC = () => {
           </div>
           <button
             onClick={() => setModalOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium text-white"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-[13px] font-medium text-white"
           >
-            <Sparkles className="w-4 h-4" /> {t('pipelines.fromTemplate')}
+            <Sparkles className="w-3.5 h-3.5" /> {t('pipelines.fromTemplate')}
           </button>
         </div>
       ) : (

@@ -86,9 +86,9 @@ export const SessionSelectionView: React.FC<SessionSelectionViewProps> = ({
           <button
             type="button"
             onClick={onOpenNewChatModal}
-            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#21201E] hover:bg-[#353330] text-white text-sm font-semibold shadow-card transition-colors w-full sm:w-auto"
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#21201E] hover:bg-[#353330] text-white text-[13px] font-medium shadow-sm transition-colors w-full sm:w-auto"
           >
-            <MessageSquarePlus className="w-4 h-4 text-[#F7945E]" /> {t('chat.newChat')}
+            <MessageSquarePlus className="w-3.5 h-3.5" /> {t('chat.newChat')}
           </button>
         </div>
 

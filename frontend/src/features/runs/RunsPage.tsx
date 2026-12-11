@@ -29,7 +29,10 @@ export const RunsPage: React.FC = () => {
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{t('runs.title')}</h1>
           <p className="text-xs sm:text-sm text-slate-400 mt-1">{t('runs.subtitle')}</p>
         </div>
-        <button onClick={refresh} className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs w-full sm:w-auto">
+        <button
+          onClick={refresh}
+          className="flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#21201E] hover:bg-[#353330] text-[13px] font-medium text-white shadow-sm transition-colors w-full sm:w-auto"
+        >
           <RefreshCw className="w-3.5 h-3.5" /> {t('runs.refresh')}
         </button>
       </div>

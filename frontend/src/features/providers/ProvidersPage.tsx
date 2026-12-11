@@ -342,9 +342,9 @@ export const ProvidersPage: React.FC = () => {
         </div>
         <button
           onClick={() => setModalOpen(true)}
-          className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#21201E] hover:bg-[#33312E] text-sm font-medium text-white shadow-sm transition-colors w-full sm:w-auto"
+          className="flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#21201E] hover:bg-[#353330] text-[13px] font-medium text-white shadow-sm transition-colors w-full sm:w-auto"
         >
-          <Plus className="w-4 h-4" /> {t('providers.addProvider')}
+          <Plus className="w-3.5 h-3.5" /> {t('providers.addProvider')}
         </button>
       </div>
 
@@ -510,13 +510,13 @@ export const ProvidersPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="px-4 py-2 rounded-full text-sm font-medium text-[#6E6A63] hover:bg-[#F2EFE8] transition-colors"
+                className="px-3.5 py-2 rounded-lg text-[13px] font-medium text-[#6E6A63] hover:bg-[#F2EFE8] transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 rounded-full bg-[#21201E] hover:bg-[#33312E] text-sm font-medium text-white shadow-sm transition-colors"
+                className="px-4 py-2 rounded-lg bg-[#21201E] hover:bg-[#353330] text-[13px] font-medium text-white shadow-sm transition-colors"
               >
                 Save Provider
               </button>
@@ -569,14 +569,14 @@ export const ProvidersPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setEditingProvider(null)}
-                className="px-4 py-2 rounded-full text-sm font-medium text-[#6E6A63] hover:bg-[#F2EFE8] transition-colors"
+                className="px-3.5 py-2 rounded-lg text-[13px] font-medium text-[#6E6A63] hover:bg-[#F2EFE8] transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={!editModel.trim() || savingModel}
-                className="px-5 py-2 rounded-full bg-[#21201E] hover:bg-[#33312E] disabled:opacity-50 text-sm font-medium text-white shadow-sm transition-colors"
+                className="px-4 py-2 rounded-lg bg-[#21201E] hover:bg-[#353330] disabled:opacity-50 text-[13px] font-medium text-white shadow-sm transition-colors"
               >
                 {savingModel ? 'Saving…' : 'Save Model'}
               </button>

@@ -118,7 +118,7 @@ export const SessionSidebar: React.FC<SessionSidebarProps> = ({
             <button
               type="button"
               onClick={onCreateNew}
-              className="px-3 py-1.5 rounded-full bg-[#21201E] hover:bg-[#353330] text-white text-xs font-semibold flex items-center gap-1 shadow-card transition-colors"
+              className="px-3 py-1.5 rounded-lg bg-[#21201E] hover:bg-[#353330] text-white text-xs font-medium flex items-center gap-1 shadow-sm transition-colors"
             >
               <Plus className="w-3.5 h-3.5" /> {t('chat.newShort')}
             </button>

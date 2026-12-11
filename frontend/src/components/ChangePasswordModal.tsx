@@ -217,14 +217,14 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ open, 
                 type="button"
                 onClick={onClose}
                 disabled={saving}
-                className="px-4 py-2 rounded-xl border border-[#EAE4DA] bg-white hover:bg-[#F7F5F0] text-xs font-semibold text-[#54514B]"
+                className="px-3.5 py-2 rounded-lg border border-[#EAE4DA] bg-white hover:bg-[#F7F5F0] text-[13px] font-medium text-[#54514B]"
               >
                 {t('common.cancel')}
               </button>
               <button
                 type="submit"
                 disabled={saving || !currentPassword || !newPassword || !confirmPassword}
-                className="px-4 py-2 rounded-xl bg-[#21201E] hover:bg-[#32302D] disabled:opacity-50 text-[#F7945E] text-xs font-semibold shadow-card transition-colors"
+                className="px-4 py-2 rounded-lg bg-[#21201E] hover:bg-[#353330] disabled:opacity-50 text-white text-[13px] font-medium shadow-sm transition-colors"
               >
                 {saving ? t('auth.savingPassword') : t('auth.changePasswordConfirm')}
               </button>
