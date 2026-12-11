@@ -36,10 +36,12 @@ import {
 import { useManifestStore } from '../../store/useManifestStore';
 import { JsonSchemaForm } from '../../components/JsonSchemaForm';
 import { UniversalNode } from './dag/UniversalNode';
+import { DeletableEdge } from './dag/DeletableEdge';
 import { checkPortCompatibility } from './dag/compatibility';
 import { alertDialog } from '../../store/useDialogStore';
 
 const nodeTypes = { custom_node: UniversalNode };
+const edgeTypes = { default: DeletableEdge };
 
 function DagEditorInner() {
   const { id } = useParams<{ id: string }>();
@@ -109,7 +111,10 @@ function DagEditorInner() {
         ...n,
         type: 'custom_node',
       }));
-      const loadedEdges = res.data.dag_json?.edges || [];
+      const loadedEdges = (res.data.dag_json?.edges || []).map((e: any) => ({
+        ...e,
+        animated: false,
+      }));
       setNodes(loadedNodes);
       setEdges(loadedEdges);
       void runValidation(loadedNodes, loadedEdges);
@@ -171,7 +176,7 @@ function DagEditorInner() {
           return;
         }
       }
-      setEdges((eds) => addEdge({ ...conn, animated: true, style: { stroke: '#F7945E', strokeWidth: 2 } }, eds));
+      setEdges((eds) => addEdge(conn, eds));
       setDirty(true);
     },
     [nodes, nodeById, setEdges],
@@ -385,6 +390,7 @@ function DagEditorInner() {
             nodes={nodes}
             edges={edges}
             nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
             onNodesChange={(changes) => {
               onNodesChange(changes);
               setDirty(true);
