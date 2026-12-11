@@ -1,0 +1,48 @@
+{
+  "plugin": {
+    "name": "Llamador de API externa",
+    "description": "Llama a cualquier endpoint HTTP REST/GraphQL e inyecta la respuesta en llm_context.custom.<key> o en el mensaje."
+  },
+  "nodes": {
+    "external_api_caller": {
+      "name": "Llamador de API externa",
+      "description": "Obtén datos externos (diccionarios, clima, CRM, webhooks) con plantillas Jinja2 en URL/cabeceras/cuerpo.",
+      "ui_category": "Integraciones",
+      "ports": {
+        "text_input": "Disparador",
+        "text_output": "Respuesta"
+      },
+      "fields": {
+        "method": {
+          "title": "Método HTTP"
+        },
+        "url": {
+          "title": "URL (admite {{ data }} / Jinja2)",
+          "placeholder": "https://api.dictionaryapi.dev/api/v2/entries/es/{{ data }}"
+        },
+        "headers": {
+          "title": "Cabeceras (JSON)"
+        },
+        "body": {
+          "title": "Cuerpo de la petición (POST/PUT/PATCH)"
+        },
+        "extract_path": {
+          "title": "Ruta JSON a extraer (opcional, ej. data.0.definition)"
+        },
+        "output_mode": {
+          "title": "Modo de salida",
+          "enumNames": [
+            "Guardar en {{ custom.<output_key> }} (mantener prompt)",
+            "Reemplazar contenido del mensaje"
+          ]
+        },
+        "output_key": {
+          "title": "Nombre de clave de contexto"
+        },
+        "timeout_seconds": {
+          "title": "Tiempo de espera (segundos)"
+        }
+      }
+    }
+  }
+}

@@ -29,11 +29,13 @@ import { SessionSidebar } from './SessionSidebar';
 import { SessionSelectionView } from './SessionSelectionView';
 import { UserSettingsCard, type UserSettingsApiResponse } from './UserSettingsCard';
 import { confirmDialog } from '../../store/useDialogStore';
+import { useI18n } from '../../i18n';
 import { type ChatMsg, parseOpenAISseLine } from './chatUtils';
 
 export { parseOpenAISseLine };
 
 export const PlaygroundPage: React.FC = () => {
+  const { t } = useI18n();
   const [params, setParams] = useSearchParams();
   const [models, setModels] = useState<ExposedModel[]>([]);
   const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
@@ -895,7 +897,7 @@ export const PlaygroundPage: React.FC = () => {
                   void sendMessage(e);
                 }
               }}
-              placeholder={`Message ${activeModelSlug}…`}
+              placeholder={t('chat.inputPlaceholder', { model: activeModelSlug })}
               disabled={!activeModelSlug || sending}
               className="flex-1 min-w-0 max-h-32 rounded-2xl border border-[#EAE4DA] bg-white px-4 py-2.5 text-sm text-[#1E1D1B] placeholder:text-[#9A948A] shadow-card focus:border-[#F7945E] focus:outline-none resize-none"
             />
@@ -905,7 +907,7 @@ export const PlaygroundPage: React.FC = () => {
               className="px-4 py-2.5 min-h-[44px] rounded-full bg-[#21201E] hover:bg-[#353330] disabled:opacity-40 text-white flex items-center gap-1.5 text-sm font-semibold shrink-0 shadow-card transition-colors"
             >
               <Send className="w-4 h-4 text-[#F7945E]" />
-              <span className="hidden sm:inline">Send</span>
+              <span className="hidden sm:inline">{t('chat.send')}</span>
             </button>
           </form>
         )}
@@ -930,7 +932,7 @@ export const PlaygroundPage: React.FC = () => {
               }`}
             >
               <TrendingUp className="w-3.5 h-3.5" />
-              Progress &amp; Quizzes
+              {t('chat.progressTab')}
               {quizLive && <span className="w-2 h-2 rounded-full bg-[#F7945E] animate-pulse" />}
             </button>
             <button
@@ -943,7 +945,7 @@ export const PlaygroundPage: React.FC = () => {
               }`}
             >
               <Activity className="w-3.5 h-3.5" />
-              Trace &amp; State
+              {t('chat.traceTab')}
             </button>
           </div>
         )}

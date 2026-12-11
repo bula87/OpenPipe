@@ -1,0 +1,17 @@
+{
+  "plugin": {
+    "name": "Fusión de contexto",
+    "description": "Unión de ramas: espera todas las ramas paralelas entrantes, combina llm_context y emite un único mensaje."
+  },
+  "nodes": {
+    "context_merge": {
+      "name": "Fusión de contexto",
+      "description": "Conecta cualquier número de ramas paralelas (RAG, Memoria, Estado, Persona, Intención) antes del LLM.",
+      "ui_category": "Enrutamiento y flujo",
+      "ports": {
+        "text_input": "Ramas",
+        "text_output": "Combinado"
+      }
+    }
+  }
+}

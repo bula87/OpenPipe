@@ -1,0 +1,46 @@
+{
+  "plugin": {
+    "name": "Strażnik języka",
+    "description": "Wykrywa język odpowiedzi LLM i tłumaczy ją, jeśli nie pasuje do języka docelowego."
+  },
+  "nodes": {
+    "language_guard": {
+      "name": "Strażnik języka",
+      "description": "Wymuszaj stały język odpowiedzi (np. 'es') lub dynamiczną zmienną z ustawień użytkownika.",
+      "ui_category": "Ochrona i jakość",
+      "ports": {
+        "text_input": "Odpowiedź",
+        "text_output": "Sprawdzona odpowiedź"
+      },
+      "fields": {
+        "target_language_mode": {
+          "title": "Źródło języka docelowego",
+          "enumNames": [
+            "Stały kod języka (poniżej)",
+            "Ze zmiennej system_variables.<key>",
+            "Z user_settings.<key> (dynamiczny na użytkownika)"
+          ]
+        },
+        "target_language": {
+          "title": "Kod języka docelowego (ISO-639-1)"
+        },
+        "target_language_var": {
+          "title": "Klucz zmiennej kontekstu / ustawień"
+        },
+        "preserve_target_language": {
+          "title": "Tryb dwujęzyczny: zachowaj przykłady w języku (opcjonalnie)",
+          "placeholder": "np. Spanish (zachowuje przykłady hiszpańskie podczas tłumaczenia wyjaśnień)"
+        },
+        "detection_provider_id": {
+          "title": "Dostawca LLM detekcji"
+        },
+        "translation_provider_id": {
+          "title": "Dostawca LLM tłumaczenia"
+        },
+        "failover_provider_id": {
+          "title": "Zapasowy dostawca LLM (opcjonalnie)"
+        }
+      }
+    }
+  }
+}

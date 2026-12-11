@@ -1,0 +1,54 @@
+{
+  "plugin": {
+    "name": "LLM kompatybilny z OpenAI",
+    "description": "Łączy się z dowolnym API chat completions kompatybilnym z OpenAI (OpenAI, OpenRouter, Ollama, vLLM, NIM)."
+  },
+  "nodes": {
+    "universal_llm": {
+      "name": "Procesor LLM",
+      "description": "Generuje odpowiedzi za pomocą głównego dostawcy LLM z opcjonalnym automatycznym failoverem.",
+      "ui_category": "Modele AI",
+      "ports": {
+        "text_input": "Prompt",
+        "text_output": "Odpowiedź"
+      },
+      "fields": {
+        "provider_instance_id": {
+          "title": "Główny dostawca LLM"
+        },
+        "failover_provider_id": {
+          "title": "Zapasowy dostawca LLM (opcjonalnie)",
+          "description": "Używany automatycznie, gdy główny dostawca przekroczy czas lub zwróci 429/5xx."
+        },
+        "system_prompt": {
+          "title": "System Prompt (szablon Jinja2)",
+          "description": "Bezpieczny szablon Jinja2. Kliknij zmienne poniżej, aby wstawić kontekst z poprzednich węzłów."
+        },
+        "turn_context_framing": {
+          "title": "Osadzenie kontekstu tury"
+        },
+        "streaming": {
+          "title": "Włącz strumieniowanie tokenów"
+        },
+        "temperature": {
+          "title": "Temperatura"
+        },
+        "max_tokens": {
+          "title": "Maks. liczba tokenów"
+        },
+        "top_p": {
+          "title": "Top P"
+        },
+        "response_format_mode": {
+          "title": "Format odpowiedzi"
+        },
+        "stop": {
+          "title": "Sekwencje stop (jedna w linii)"
+        },
+        "extra_body": {
+          "title": "Dodatkowe pola JSON (zaawansowane)"
+        }
+      }
+    }
+  }
+}

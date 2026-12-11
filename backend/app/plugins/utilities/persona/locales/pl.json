@@ -1,0 +1,23 @@
+{
+  "plugin": {
+    "name": "Rola / Persona",
+    "description": "Definiuje rolę, ton, specjalizację i ograniczenia asystenta dla węzłów LLM."
+  },
+  "nodes": {
+    "persona": {
+      "name": "Rola / Persona",
+      "description": "Opisz rolę asystenta (np. Nauczyciel hiszpańskiego, Recenzent kodu). Udostępniana jako {{ persona.character_definition }}.",
+      "ui_category": "Kontekst",
+      "ports": {
+        "text_input": "Wejście",
+        "text_output": "Z rolą"
+      },
+      "fields": {
+        "character_definition": {
+          "title": "Definicja roli / postaci",
+          "placeholder": "Jesteś ciepłym i cierpliwym nauczycielem hiszpańskiego..."
+        }
+      }
+    }
+  }
+}

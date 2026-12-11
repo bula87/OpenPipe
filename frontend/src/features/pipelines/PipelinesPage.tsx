@@ -85,21 +85,19 @@ export const PipelinesPage: React.FC = () => {
       </div>
 
       {loading ? (
-        <div className="text-sm text-slate-400">Loading pipelines…</div>
+        <div className="text-sm text-slate-400">{t('pipelines.loading')}</div>
       ) : pipelines.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-700 bg-slate-900/40 p-12 text-center space-y-4">
           <Workflow className="w-10 h-10 text-indigo-400 mx-auto" />
           <div>
-            <h2 className="text-lg font-semibold">No pipelines yet</h2>
-            <p className="text-sm text-slate-400 mt-1">
-              Start from the bundled Spanish Teacher, RAG Knowledge Specialist, or Blank template.
-            </p>
+            <h2 className="text-lg font-semibold">{t('pipelines.title')}</h2>
+            <p className="text-sm text-slate-400 mt-1">{t('pipelines.empty')}</p>
           </div>
           <button
             onClick={() => setModalOpen(true)}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium text-white"
           >
-            <Sparkles className="w-4 h-4" /> Create from Template
+            <Sparkles className="w-4 h-4" /> {t('pipelines.fromTemplate')}
           </button>
         </div>
       ) : (
@@ -139,7 +137,7 @@ export const PipelinesPage: React.FC = () => {
                     </span>
                   ))}
                   <span className="px-2 py-0.5 rounded bg-slate-800 text-[11px] text-slate-400">
-                    {(p.dag_json?.nodes || []).length} nodes
+                    {t('pipelines.nodesCount', { count: (p.dag_json?.nodes || []).length })}
                   </span>
                 </div>
               </div>
@@ -149,22 +147,22 @@ export const PipelinesPage: React.FC = () => {
                   onClick={() => navigate(`/pipelines/${p.id}/dag`)}
                   className="text-xs font-medium text-indigo-400 hover:text-indigo-300"
                 >
-                  Open Editor →
+                  {t('pipelines.openEditor')}
                 </button>
                 <div className="flex items-center gap-1">
                   {p.is_enabled && p.exposed_models[0] && (
                     <button
-                      title="Test in Playground"
+                      title={t('pipelines.openChat')}
                       onClick={() => navigate(`/playground?model=${encodeURIComponent(p.exposed_models[0])}`)}
                       className="p-1.5 rounded hover:bg-slate-800 text-emerald-400"
                     >
                       <Play className="w-3.5 h-3.5" />
                     </button>
                   )}
-                  <button title="Duplicate" onClick={() => duplicate(p)} className="p-1.5 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200">
+                  <button title={t('pipelines.duplicate')} onClick={() => duplicate(p)} className="p-1.5 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200">
                     <Copy className="w-3.5 h-3.5" />
                   </button>
-                  <button title="Delete" onClick={() => remove(p)} className="p-1.5 rounded hover:bg-slate-800 text-slate-400 hover:text-rose-400">
+                  <button title={t('common.delete')} onClick={() => remove(p)} className="p-1.5 rounded hover:bg-slate-800 text-slate-400 hover:text-rose-400">
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -177,7 +175,7 @@ export const PipelinesPage: React.FC = () => {
       {modalOpen && (
         <div className="fixed inset-0 z-50 bg-[#1E1D1B]/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4">
           <form onSubmit={createFromTemplate} className="w-full max-w-xl max-h-[90dvh] overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 p-4 sm:p-6 space-y-4 shadow-2xl">
-            <h2 className="text-lg font-semibold">Create Pipeline from Template</h2>
+            <h2 className="text-lg font-semibold">{t('pipelines.createModalTitle')}</h2>
             <div className="space-y-2 max-h-64 overflow-y-auto">
               {templates.map((tpl) => (
                 <label
@@ -196,7 +194,7 @@ export const PipelinesPage: React.FC = () => {
                       onChange={() => setSelectedTpl(tpl.id)}
                     />
                     <span className="text-sm font-medium text-slate-100">{tpl.name}</span>
-                    <span className="ml-auto text-[11px] font-mono text-slate-400">{tpl.node_count} nodes</span>
+                    <span className="ml-auto text-[11px] font-mono text-slate-400">{t('pipelines.nodesCount', { count: tpl.node_count })}</span>
                   </div>
                   <p className="text-xs text-slate-400 mt-1 pl-5">{tpl.description}</p>
                 </label>
@@ -204,7 +202,7 @@ export const PipelinesPage: React.FC = () => {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs text-slate-300 mb-1">Pipeline Name (optional)</label>
+                <label className="block text-xs text-slate-300 mb-1">{t('pipelines.nameOptional')}</label>
                 <input
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
@@ -213,7 +211,7 @@ export const PipelinesPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-300 mb-1">OpenAI Model Slug (optional)</label>
+                <label className="block text-xs text-slate-300 mb-1">{t('pipelines.slugOptional')}</label>
                 <input
                   value={newSlug}
                   onChange={(e) => setNewSlug(e.target.value)}
@@ -224,10 +222,10 @@ export const PipelinesPage: React.FC = () => {
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg text-sm text-slate-300 hover:bg-slate-800">
-                Cancel
+                {t('common.cancel')}
               </button>
               <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium text-white">
-                Create & Open Canvas
+                {t('pipelines.createAndOpen')}
               </button>
             </div>
           </form>

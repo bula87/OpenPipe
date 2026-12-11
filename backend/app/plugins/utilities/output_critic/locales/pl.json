@@ -1,0 +1,31 @@
+{
+  "plugin": {
+    "name": "Krytyk / korektor odpowiedzi",
+    "description": "Ocenia roboczą odpowiedź LLM według kryteriów i przepuszcza ją lub poprawia."
+  },
+  "nodes": {
+    "output_critic": {
+      "name": "Krytyk / korektor odpowiedzi",
+      "description": "Umieść między Procesorem LLM a Wyjściem OpenAI API, aby egzekwować reguły dydaktyczne lub formatowania.",
+      "ui_category": "Ochrona i jakość",
+      "ports": {
+        "text_input": "Wersja robocza",
+        "text_output": "Sprawdzona odpowiedź"
+      },
+      "fields": {
+        "critic_provider_id": {
+          "title": "Dostawca LLM krytyka"
+        },
+        "failover_provider_id": {
+          "title": "Zapasowy dostawca LLM (opcjonalnie)"
+        },
+        "rubric_prompt": {
+          "title": "Kryteria oceny i instrukcje poprawy"
+        },
+        "temperature": {
+          "title": "Temperatura"
+        }
+      }
+    }
+  }
+}

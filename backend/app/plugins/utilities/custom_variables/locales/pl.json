@@ -1,0 +1,22 @@
+{
+  "plugin": {
+    "name": "Własne zmienne",
+    "description": "Wstrzykuje stałe klucz: wartość do llm_context.system_variables."
+  },
+  "nodes": {
+    "custom_variables": {
+      "name": "Własne zmienne",
+      "description": "Zdefiniuj stałe (np. target_language: Spanish) dostępne przez {{ system_variables.<key> }} lub {{ <key> }}.",
+      "ui_category": "Kontekst",
+      "ports": {
+        "text_input": "Wejście",
+        "text_output": "Oznaczone"
+      },
+      "fields": {
+        "variables": {
+          "title": "Zmienne (klucz: wartość w osobnych liniach)"
+        }
+      }
+    }
+  }
+}

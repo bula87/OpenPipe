@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, MessageSquarePlus, Search, Sparkles, Workflow, X } from 'lucide-react';
+import { useI18n } from '../../i18n';
 
 export interface ExposedModel {
   id: string;
@@ -23,6 +24,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
   onSelectPipeline,
   onClose,
 }) => {
+  const { t } = useI18n();
   const [search, setSearch] = useState('');
 
   const filtered = useMemo(() => {
@@ -53,16 +55,14 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
               <MessageSquarePlus className="w-4 h-4" />
             </span>
             <div className="min-w-0">
-              <h2 className="text-base font-bold text-[#1E1D1B] truncate">Start a New Chat</h2>
-              <p className="text-xs text-[#6E6A63] truncate">
-                Choose which pipeline will power this session.
-              </p>
+              <h2 className="text-base font-bold text-[#1E1D1B] truncate">{t('chat.newChatModalTitle')}</h2>
+              <p className="text-xs text-[#6E6A63] truncate">{t('chat.newChatModalSubtitle')}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close new chat modal"
+            aria-label={t('common.close')}
             className="p-2 rounded-full hover:bg-[#F2EFE8] text-[#6E6A63] hover:text-[#1E1D1B] shrink-0"
           >
             <X className="w-4 h-4" />
@@ -79,7 +79,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
                 autoFocus
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Filter pipelines…"
+                placeholder={t('chat.filterPipelines')}
                 className="w-full rounded-full border border-[#EAE4DA] bg-[#FAF8F4] focus:bg-white focus:border-[#F7945E] focus:outline-none pl-9 pr-3.5 py-2 text-xs text-[#1E1D1B]"
               />
             </div>
@@ -94,9 +94,9 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
                 <Workflow className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <p className="text-sm font-bold text-[#1E1D1B]">No enabled pipelines yet</p>
+                <p className="text-sm font-bold text-[#1E1D1B]">{t('chat.noPipelinesTitle')}</p>
                 <p className="text-xs text-[#6E6A63] max-w-xs mx-auto leading-relaxed">
-                  Enable a pipeline (or create one from a starter template) to start chatting.
+                  {t('chat.noPipelinesAvailable')}
                 </p>
               </div>
               <Link
@@ -104,12 +104,12 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
                 onClick={onClose}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#21201E] hover:bg-[#33312E] text-white text-xs font-semibold"
               >
-                Go to Pipelines <ArrowRight className="w-3.5 h-3.5 text-[#F7945E]" />
+                {t('chat.goToPipelines')} <ArrowRight className="w-3.5 h-3.5 text-[#F7945E]" />
               </Link>
             </div>
           ) : filtered.length === 0 ? (
             <div className="py-8 text-center text-xs text-[#7A746B]">
-              No enabled pipelines match "{search}".
+              {t('chat.noPipelinesMatch', { query: search })}
             </div>
           ) : (
             filtered.map((m) => (

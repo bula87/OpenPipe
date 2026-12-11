@@ -33,6 +33,12 @@ import {
   Wand2,
 } from 'lucide-react';
 import { useManifestStore } from '../../../store/useManifestStore';
+import { useI18n } from '../../../i18n';
+import {
+  getLocalizedNodeCategory,
+  getLocalizedNodeName,
+  getLocalizedPortLabel,
+} from '../../../i18n/pluginI18n';
 
 const ICON_MAP: Record<string, React.ElementType> = {
   'log-in': LogIn,
@@ -79,6 +85,7 @@ const ACCENT_MAP: Record<string, string> = {
 };
 
 export const UniversalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
+  const { locale, t } = useI18n();
   const nodeById = useManifestStore((s) => s.nodeById);
   const { deleteElements } = useReactFlow();
   const pluginType = String(data.plugin_type || '');
@@ -103,7 +110,7 @@ export const UniversalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const subtitle =
     pluginType === 'openai_api_ingress' && data.model_slug
       ? `model: ${data.model_slug}`
-      : manifest?.ui_category || pluginType;
+      : getLocalizedNodeCategory(manifest, locale) || pluginType;
 
   return (
     <div className={`min-w-[180px] sm:min-w-[195px] rounded-xl bg-slate-900/95 border-2 shadow-lg transition-all ${borderCls}`}>
@@ -116,7 +123,7 @@ export const UniversalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           }}
           className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-slate-900 border border-slate-700 text-xs text-rose-400 hover:bg-rose-500/20 shadow"
         >
-          <Trash2 className="w-3.5 h-3.5" /> Delete
+          <Trash2 className="w-3.5 h-3.5" /> {t('common.delete')}
         </button>
       </NodeToolbar>
 
@@ -134,7 +141,9 @@ export const UniversalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       <div className="px-3 py-2.5 border-b border-slate-800/80 flex items-center gap-2">
         <Icon className={`w-4 h-4 shrink-0 ${accent.split(' ')[1]}`} />
         <div className="min-w-0">
-          <div className="text-xs font-semibold text-slate-100 truncate">{manifest?.name || pluginType}</div>
+          <div className="text-xs font-semibold text-slate-100 truncate">
+            {getLocalizedNodeName(manifest, locale, pluginType)}
+          </div>
           <div className="text-[10px] text-slate-400 truncate font-mono">{subtitle}</div>
         </div>
       </div>
@@ -150,14 +159,14 @@ export const UniversalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 style={{ left: -12, width: 13, height: 13 }}
                 className="!bg-indigo-400 !border-2 !border-slate-900"
               />
-              <span>{p.label || p.id}</span>
+              <span>{getLocalizedPortLabel(manifest, p, locale)}</span>
             </div>
           ))}
         </div>
         <div className="space-y-2 text-right">
           {outputs.map((p) => (
             <div key={p.id} className="relative flex items-center justify-end pr-2">
-              <span>{p.label || p.id}</span>
+              <span>{getLocalizedPortLabel(manifest, p, locale)}</span>
               <Handle
                 type="source"
                 position={Position.Right}

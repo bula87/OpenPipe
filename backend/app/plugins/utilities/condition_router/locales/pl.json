@@ -1,0 +1,46 @@
+{
+  "plugin": {
+    "name": "Router warunków / intencji",
+    "description": "Kieruje wiadomości do wyjść route_1, route_2, route_3 lub domyślnego na podstawie intencji, nastroju, regexa lub wyrażenia Jinja."
+  },
+  "nodes": {
+    "condition_router": {
+      "name": "Router warunków / intencji",
+      "description": "Sprawdza po kolei Ścieżkę 1 → 2 → 3 i wysyła wiadomość TYLKO na pierwsze pasujące wyjście (lub Domyślne).",
+      "ui_category": "Routing i przepływ",
+      "ports": {
+        "text_input": "Wejście",
+        "route_1": "Ścieżka 1",
+        "route_2": "Ścieżka 2",
+        "route_3": "Ścieżka 3",
+        "default": "Domyślna"
+      },
+      "fields": {
+        "match_mode": {
+          "title": "Tryb dopasowania",
+          "enumNames": [
+            "Etykieta intencji (po przecinku, np. grammar,vocabulary)",
+            "Etykieta nastroju (po przecinku)",
+            "ID etapu progresji (po przecinku, np. A1,A2)",
+            "Faza progresji (active, test_ready, test_proposed, test_in_progress)",
+            "Tryb kroku progresji (teaching vs checking)",
+            "Regex na tekście użytkownika",
+            "Wyrażenie logiczne Jinja2 (np. progression.readiness_score >= 80)"
+          ]
+        },
+        "route_1_rule": {
+          "title": "Warunek ścieżki 1",
+          "placeholder": "grammar,explanation"
+        },
+        "route_2_rule": {
+          "title": "Warunek ścieżki 2",
+          "placeholder": "quiz,exercise"
+        },
+        "route_3_rule": {
+          "title": "Warunek ścieżki 3",
+          "placeholder": "opcjonalnie"
+        }
+      }
+    }
+  }
+}

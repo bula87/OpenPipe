@@ -1,0 +1,46 @@
+{
+  "plugin": {
+    "name": "Guardia de idioma",
+    "description": "Detecta el idioma de la respuesta del LLM y la traduce si no coincide con el idioma objetivo."
+  },
+  "nodes": {
+    "language_guard": {
+      "name": "Guardia de idioma",
+      "description": "Aplica un idioma fijo de salida (ej. 'es') o una variable dinámica de ajustes del usuario.",
+      "ui_category": "Seguridad y calidad",
+      "ports": {
+        "text_input": "Respuesta",
+        "text_output": "Respuesta verificada"
+      },
+      "fields": {
+        "target_language_mode": {
+          "title": "Origen del idioma objetivo",
+          "enumNames": [
+            "Código de idioma estático (abajo)",
+            "Desde system_variables.<key>",
+            "Desde user_settings.<key> (dinámico por usuario)"
+          ]
+        },
+        "target_language": {
+          "title": "Código de idioma objetivo (ISO-639-1)"
+        },
+        "target_language_var": {
+          "title": "Clave de variable de contexto / ajustes"
+        },
+        "preserve_target_language": {
+          "title": "Modo bilingüe: conservar ejemplos del idioma (opcional)",
+          "placeholder": "ej. Spanish (mantiene ejemplos en español al traducir explicaciones)"
+        },
+        "detection_provider_id": {
+          "title": "Proveedor LLM de detección"
+        },
+        "translation_provider_id": {
+          "title": "Proveedor LLM de traducción"
+        },
+        "failover_provider_id": {
+          "title": "Proveedor LLM de respaldo (opcional)"
+        }
+      }
+    }
+  }
+}

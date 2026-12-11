@@ -1,10 +1,13 @@
-name: Publish Docker Images (GHCR)
+name: Publish Latest Docker Images (GHCR)
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
+
+concurrency:
+  group: docker-publish-latest
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -14,7 +17,7 @@ env:
   REGISTRY: ghcr.io
 
 jobs:
-  build-and-push:
+  build-and-push-latest:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -44,18 +47,15 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract Docker metadata (tags & labels)
+      - name: Extract Docker metadata (latest only)
         id: meta
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image_name }}
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=sha,prefix=sha-
+            type=raw,value=latest
 
-      - name: Build and push multi-arch image
+      - name: Build and push multi-arch :latest image
         uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
@@ -65,3 +65,12 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      - name: Clean up previous untagged GHCR versions (keep tagged releases & latest)
+        uses: dataaxiom/ghcr-cleanup-action@v1
+        with:
+          package: ${{ matrix.image_name }}
+          delete-untagged: true
+          delete-partial-images: true
+          validate: true
+          token: ${{ secrets.GITHUB_TOKEN }}

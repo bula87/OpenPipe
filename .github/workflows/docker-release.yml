@@ -1,0 +1,160 @@
+name: Official Release (Versioned Docker Images)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (SemVer, e.g. 1.0.0 or v1.0.0)"
+        required: true
+        type: string
+      update_latest:
+        description: "Also update the :latest tag to this release"
+        required: false
+        default: true
+        type: boolean
+      create_github_release:
+        description: "Create Git tag (vX.Y.Z) and GitHub Release with auto notes"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  validate-version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.parse.outputs.version }}
+      major_minor: ${{ steps.parse.outputs.major_minor }}
+      is_prerelease: ${{ steps.parse.outputs.is_prerelease }}
+      git_tag: ${{ steps.parse.outputs.git_tag }}
+    steps:
+      - name: Validate and parse SemVer version
+        id: parse
+        env:
+          RAW_VERSION: ${{ inputs.version }}
+        run: |
+          CLEAN="${RAW_VERSION#v}"
+          if [[ ! "$CLEAN" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid version '$RAW_VERSION'. Expected SemVer like 1.0.0, v1.2.3, or 1.0.0-rc.1."
+            exit 1
+          fi
+          MAJOR="${BASH_REMATCH[1]}"
+          MINOR="${BASH_REMATCH[2]}"
+          PRERELEASE="${BASH_REMATCH[4]}"
+          echo "version=${CLEAN}" >> "$GITHUB_OUTPUT"
+          echo "major_minor=${MAJOR}.${MINOR}" >> "$GITHUB_OUTPUT"
+          echo "git_tag=v${CLEAN}" >> "$GITHUB_OUTPUT"
+          if [ -n "$PRERELEASE" ]; then
+            echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-and-push-release:
+    needs: validate-version
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: backend
+            context: ./backend
+            image_name: openpipe-backend
+          - service: frontend
+            context: ./frontend
+            image_name: openpipe-frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build release tags
+        id: tags
+        env:
+          OWNER: ${{ github.repository_owner }}
+          IMAGE: ${{ matrix.image_name }}
+          VERSION: ${{ needs.validate-version.outputs.version }}
+          MAJOR_MINOR: ${{ needs.validate-version.outputs.major_minor }}
+          IS_PRERELEASE: ${{ needs.validate-version.outputs.is_prerelease }}
+          UPDATE_LATEST: ${{ inputs.update_latest }}
+        run: |
+          OWNER_LOWER="$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')"
+          BASE="${REGISTRY}/${OWNER_LOWER}/${IMAGE}"
+          {
+            echo "tags<<EOF"
+            echo "${BASE}:${VERSION}"
+            if [ "$IS_PRERELEASE" != "true" ]; then
+              echo "${BASE}:${MAJOR_MINOR}"
+            fi
+            if [ "$UPDATE_LATEST" = "true" ]; then
+              echo "${BASE}:latest"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Extract standard OCI labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image_name }}
+          tags: |
+            type=raw,value=${{ needs.validate-version.outputs.version }}
+
+      - name: Build and push versioned multi-arch image
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  create-github-release:
+    needs: [validate-version, build-and-push-release]
+    if: ${{ inputs.create_github_release }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GIT_TAG: ${{ needs.validate-version.outputs.git_tag }}
+          VERSION: ${{ needs.validate-version.outputs.version }}
+          IS_PRERELEASE: ${{ needs.validate-version.outputs.is_prerelease }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          OWNER_LOWER="$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')"
+          PRERELEASE_FLAG=""
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          NOTES=$(printf "### Docker Images (multi-arch: amd64 & arm64)\n- \`ghcr.io/%s/openpipe-backend:%s\`\n- \`ghcr.io/%s/openpipe-frontend:%s\`\n" "$OWNER_LOWER" "$VERSION" "$OWNER_LOWER" "$VERSION")
+          gh release create "$GIT_TAG" \
+            --target "${GITHUB_SHA}" \
+            --title "OpenPipe ${GIT_TAG}" \
+            --generate-notes \
+            $PRERELEASE_FLAG \
+            --notes "$NOTES"

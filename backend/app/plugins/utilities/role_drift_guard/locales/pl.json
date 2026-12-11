@@ -1,0 +1,28 @@
+{
+  "plugin": {
+    "name": "Strażnik spójności roli",
+    "description": "Co N tur (lub przy próbach prompt-injection) ustawia system_variables.role_reanchor."
+  },
+  "nodes": {
+    "role_drift_guard": {
+      "name": "Strażnik spójności roli",
+      "description": "Zapobiega wychodzeniu modeli z zadanej roli podczas długich rozmów.",
+      "ui_category": "Ochrona i jakość",
+      "ports": {
+        "text_input": "Wejście",
+        "text_output": "Zakotwiczone"
+      },
+      "fields": {
+        "interval": {
+          "title": "Przypominaj co N tur"
+        },
+        "reminder": {
+          "title": "Tekst przypomnienia"
+        },
+        "always_guard_injection": {
+          "title": "Zawsze reaguj na wzorce prompt-injection"
+        }
+      }
+    }
+  }
+}

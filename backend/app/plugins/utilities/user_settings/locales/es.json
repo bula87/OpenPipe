@@ -1,0 +1,36 @@
+{
+  "plugin": {
+    "name": "Ajustes de usuario y bienvenida",
+    "description": "Recoge preferencias por sesión (ej. idioma de explicaciones, objetivos) de forma natural o por UI y expone {{ user_settings.<key> }}."
+  },
+  "nodes": {
+    "user_settings": {
+      "name": "Ajustes de usuario y bienvenida",
+      "description": "Conéctalo antes de Rol/Persona y Progreso para recopilar preferencias del usuario y llenar dinámicamente {{ user_settings.<key> }}.",
+      "ui_category": "Contexto",
+      "ports": {
+        "read_input": "Entrada",
+        "read_output": "Con ajustes"
+      },
+      "fields": {
+        "fields_json": {
+          "title": "Esquema de ajustes de usuario (JSON)",
+          "description": "Array de definiciones: key, label, type (select|text|boolean), options, default, required, ask_prompt."
+        },
+        "extractor_provider_id": {
+          "title": "Proveedor LLM extractor de preferencias (opcional)",
+          "description": "LLM rápido opcional para extraer campos personalizados. Los idiomas comunes se detectan al instante sin LLM."
+        },
+        "failover_provider_id": {
+          "title": "Proveedor de respaldo del extractor (opcional)"
+        },
+        "extraction_instructions": {
+          "title": "Pista personalizada de extracción (opcional)"
+        },
+        "reset_settings": {
+          "title": "Reiniciar todos los ajustes de usuario del pipeline"
+        }
+      }
+    }
+  }
+}

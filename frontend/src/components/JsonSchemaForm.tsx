@@ -1,5 +1,6 @@
 import React from 'react';
-import { type KnowledgeBaseRow, type ProviderRow } from '../api/client';
+import { type FieldTranslation, type KnowledgeBaseRow, type ProviderRow } from '../api/client';
+import { useI18n } from '../i18n';
 import { useManifestStore } from '../store/useManifestStore';
 import { FieldWrapper } from './form/FieldWrapper';
 import { JinjaTemplateField } from './form/JinjaTemplateField';
@@ -13,6 +14,7 @@ interface JsonSchemaFormProps {
   providers?: ProviderRow[];
   knowledgeBases?: KnowledgeBaseRow[];
   widgetContext?: Record<string, any>;
+  fieldTranslations?: Record<string, FieldTranslation>;
 }
 
 function isFieldVisible(fieldSchema: Record<string, any>, formData: Record<string, any>, allProps: Record<string, any>): boolean {
@@ -37,7 +39,9 @@ export const JsonSchemaForm: React.FC<JsonSchemaFormProps> = ({
   providers = [],
   knowledgeBases = [],
   widgetContext = {},
+  fieldTranslations,
 }) => {
+  const { t } = useI18n();
   const contextCatalog = useManifestStore((s) => s.contextCatalog);
   const properties: Record<string, any> = schema?.properties ?? {};
   const required = new Set<string>(schema?.required ?? []);
@@ -56,8 +60,11 @@ export const JsonSchemaForm: React.FC<JsonSchemaFormProps> = ({
         .filter(([, prop]) => isFieldVisible(prop, formData, properties))
         .map(([key, prop]) => {
           const widget = prop['ui:widget'] as string | undefined;
-          const title = prop.title || key;
-          const desc = prop.description as string | undefined;
+          const ft = fieldTranslations?.[key];
+          const title = ft?.title || prop.title || key;
+          const desc = (ft?.description ?? prop.description) as string | undefined;
+          const placeholder = (ft?.placeholder ?? prop.placeholder) as string | undefined;
+          const enumNames = (ft?.enumNames && ft.enumNames.length > 0 ? ft.enumNames : prop.enumNames) as string[] | undefined;
           const val = formData[key] !== undefined ? formData[key] : prop.default;
 
           if (widget === 'action_button') {
@@ -83,7 +90,7 @@ export const JsonSchemaForm: React.FC<JsonSchemaFormProps> = ({
                   onChange={(e) => setField(key, e.target.value)}
                   className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
                 >
-                  <option value="">— None —</option>
+                  <option value="">{t('dag.noneOption')}</option>
                   {matching.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name} ({p.config?.model || p.plugin_subtype})
@@ -102,7 +109,7 @@ export const JsonSchemaForm: React.FC<JsonSchemaFormProps> = ({
                   onChange={(e) => setField(key, e.target.value)}
                   className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
                 >
-                  <option value="">— Auto-managed / None —</option>
+                  <option value="">{t('dag.autoNoneOption')}</option>
                   {knowledgeBases.map((kb) => (
                     <option key={kb.id} value={kb.id}>
                       {kb.name} ({kb.chunk_count} chunks)
@@ -190,7 +197,7 @@ export const JsonSchemaForm: React.FC<JsonSchemaFormProps> = ({
           }
 
           if (Array.isArray(prop.enum)) {
-            const labels: string[] = prop.enumNames || prop.enum;
+            const labels: string[] = enumNames || prop.enum;
             return (
               <FieldWrapper key={key} title={title} description={desc} required={required.has(key)}>
                 <select
@@ -216,7 +223,7 @@ export const JsonSchemaForm: React.FC<JsonSchemaFormProps> = ({
                 <textarea
                   rows={rows}
                   value={val ?? ''}
-                  placeholder={prop.placeholder}
+                  placeholder={placeholder}
                   onChange={(e) => setField(key, e.target.value)}
                   className={`w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 focus:border-indigo-500 focus:outline-none ${
                     mono ? 'font-mono' : ''

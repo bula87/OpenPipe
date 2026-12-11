@@ -60,7 +60,7 @@ export const RunsPage: React.FC = () => {
                   )}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5 truncate">
-                  session: {r.session_id} · {r.pipeline_name}
+                  {t('runs.sessionPrefix')}: {r.session_id} · {r.pipeline_name}
                 </div>
               </div>
               <div className="text-right font-mono text-xs text-slate-300 shrink-0">
@@ -74,10 +74,10 @@ export const RunsPage: React.FC = () => {
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3 h-fit">
           <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
             <Activity className="w-4 h-4 text-indigo-400" />
-            <span className="text-sm font-semibold">Trace Details</span>
+            <span className="text-sm font-semibold">{t('runs.traceDetails')}</span>
           </div>
           {!selected ? (
-            <p className="text-xs text-slate-500">Click any run to inspect its node waterfall.</p>
+            <p className="text-xs text-slate-500">{t('runs.selectPrompt')}</p>
           ) : (
             <div className="space-y-2">
               {selected.steps.map((s, i) => (

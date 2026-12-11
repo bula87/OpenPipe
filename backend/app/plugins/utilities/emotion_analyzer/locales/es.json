@@ -1,0 +1,28 @@
+{
+  "plugin": {
+    "name": "Analizador de emociones y tono",
+    "description": "Detecta la emoción o tono del usuario (ej. confundido, frustrado, curioso) en llm_context.affective."
+  },
+  "nodes": {
+    "emotion_analyzer": {
+      "name": "Analizador de emociones y tono",
+      "description": "Útil para tutores o bots de soporte que adaptan el ritmo según el estado del usuario.",
+      "ui_category": "Contexto",
+      "ports": {
+        "text_input": "Entrada",
+        "text_output": "Con tono"
+      },
+      "fields": {
+        "classifier_provider_id": {
+          "title": "Proveedor LLM clasificador"
+        },
+        "failover_provider_id": {
+          "title": "Proveedor LLM de respaldo (opcional)"
+        },
+        "moods": {
+          "title": "Etiquetas de tono (etiqueta: descripción por línea)"
+        }
+      }
+    }
+  }
+}

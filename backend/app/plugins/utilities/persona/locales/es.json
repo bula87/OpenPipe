@@ -1,0 +1,23 @@
+{
+  "plugin": {
+    "name": "Rol / Persona",
+    "description": "Define el rol, tono, especialidad y reglas del asistente para los nodos LLM."
+  },
+  "nodes": {
+    "persona": {
+      "name": "Rol / Persona",
+      "description": "Define el papel del asistente (ej. Profesor de español, Agente de soporte). Expuesto como {{ persona.character_definition }}.",
+      "ui_category": "Contexto",
+      "ports": {
+        "text_input": "Entrada",
+        "text_output": "Con rol"
+      },
+      "fields": {
+        "character_definition": {
+          "title": "Definición del rol / personaje",
+          "placeholder": "Eres un profesor de español paciente y cercano..."
+        }
+      }
+    }
+  }
+}

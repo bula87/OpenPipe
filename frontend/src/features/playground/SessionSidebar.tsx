@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { ChatSessionSummary } from '../../api/client';
 import { confirmDialog } from '../../store/useDialogStore';
+import { useI18n } from '../../i18n';
 
 interface SessionSidebarProps {
   sessions: ChatSessionSummary[];
@@ -77,6 +78,7 @@ export const SessionSidebar: React.FC<SessionSidebarProps> = ({
   onDelete,
   onCloseMobile,
 }) => {
+  const { t } = useI18n();
   const [search, setSearch] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
@@ -106,7 +108,7 @@ export const SessionSidebar: React.FC<SessionSidebarProps> = ({
           <div className="flex items-center gap-1.5">
             <MessageSquare className="w-4 h-4 text-[#E57A42]" />
             <span className="text-xs font-bold tracking-tight text-[#1E1D1B]">
-              Saved Chats
+              {t('chat.savedChats')}
             </span>
             <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[#F7945E]/20 text-[#C85F28]">
               {sessions.length}
@@ -118,7 +120,7 @@ export const SessionSidebar: React.FC<SessionSidebarProps> = ({
               onClick={onCreateNew}
               className="px-3 py-1.5 rounded-full bg-[#21201E] hover:bg-[#353330] text-white text-xs font-semibold flex items-center gap-1 shadow-card transition-colors"
             >
-              <Plus className="w-3.5 h-3.5" /> New
+              <Plus className="w-3.5 h-3.5" /> {t('chat.newShort')}
             </button>
             {onCloseMobile && (
               <button
@@ -139,7 +141,7 @@ export const SessionSidebar: React.FC<SessionSidebarProps> = ({
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search saved chats…"
+            placeholder={t('chat.searchSavedPlaceholder')}
             className="w-full rounded-full border border-[#EAE4DA] bg-white pl-8 pr-3 py-2 text-xs text-[#1E1D1B] placeholder:text-[#9A948A] shadow-card focus:border-[#F7945E] focus:outline-none"
           />
         </div>
@@ -148,11 +150,11 @@ export const SessionSidebar: React.FC<SessionSidebarProps> = ({
       {/* Session List */}
       <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
         {loading && sessions.length === 0 && (
-          <div className="text-center text-xs text-[#8E8980] py-8">Loading chats…</div>
+          <div className="text-center text-xs text-[#8E8980] py-8">{t('chat.loadingSessions')}</div>
         )}
         {!loading && filtered.length === 0 && (
           <div className="text-center text-xs text-[#7A746B] py-8 px-3">
-            No saved chats yet. Tap <strong>New</strong> or send a message to start!
+            {t('chat.noSavedChatsSidebar')}
           </div>
         )}
 

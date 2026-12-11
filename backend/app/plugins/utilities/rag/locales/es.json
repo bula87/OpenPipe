@@ -1,0 +1,108 @@
+{
+  "plugin": {
+    "name": "RAG y memoria a largo plazo",
+    "description": "Búsqueda semántica e híbrida en bases de conocimiento y memoria duradera por sesión."
+  },
+  "nodes": {
+    "rag_retrieval": {
+      "name": "Buscar en base de conocimiento",
+      "description": "Busca en una base de conocimiento y adjunta los fragmentos más relevantes en memory.knowledge_chunks.",
+      "ui_category": "Memoria y RAG",
+      "ports": {
+        "text_input": "Consulta",
+        "text_output": "Enriquecido"
+      },
+      "fields": {
+        "knowledge_base_id": {
+          "title": "Base de conocimiento"
+        },
+        "top_k": {
+          "title": "Resultados Top K"
+        },
+        "min_score": {
+          "title": "Puntuación mínima de similitud"
+        },
+        "min_query_words": {
+          "title": "Omitir si tiene menos de (palabras)"
+        },
+        "memory_scope": {
+          "title": "Ámbito de memoria",
+          "enumNames": [
+            "Global del pipeline (base compartida)",
+            "Aislado por sesión (privado por usuario)"
+          ]
+        }
+      }
+    },
+    "ltm_retrieval": {
+      "name": "Recuperar memoria a largo plazo",
+      "description": "Recupera hechos duraderos aprendidos sobre el usuario/sesión en memory.semantic_facts.",
+      "ui_category": "Memoria y RAG",
+      "ports": {
+        "text_input": "Consulta",
+        "text_output": "Enriquecido"
+      },
+      "fields": {
+        "memory_scope": {
+          "title": "Ámbito de memoria",
+          "enumNames": [
+            "Global del pipeline (base compartida)",
+            "Aislado por sesión (privado por usuario)"
+          ]
+        },
+        "embedding_provider_id": {
+          "title": "Proveedor de embeddings (opcional)"
+        },
+        "top_k": {
+          "title": "Hechos Top K"
+        },
+        "min_score": {
+          "title": "Puntuación mínima de similitud"
+        }
+      }
+    },
+    "ltm_extractor": {
+      "name": "Guardar memoria a largo plazo",
+      "description": "Sumidero tras el LLM. Extrae hechos duraderos del usuario y los almacena para sesiones futuras.",
+      "ui_category": "Memoria y RAG",
+      "ports": {
+        "text_input": "Turno de conversación"
+      },
+      "fields": {
+        "extractor_provider_id": {
+          "title": "Proveedor LLM extractor"
+        },
+        "failover_provider_id": {
+          "title": "Proveedor LLM de respaldo (opcional)"
+        },
+        "embedding_provider_id": {
+          "title": "Proveedor de embeddings (opcional)"
+        },
+        "memory_scope": {
+          "title": "Ámbito de memoria",
+          "enumNames": [
+            "Global del pipeline (base compartida)",
+            "Aislado por sesión (privado por usuario)"
+          ]
+        },
+        "extraction_prompt": {
+          "title": "Prompt de extracción de hechos"
+        }
+      }
+    },
+    "context_injector": {
+      "name": "Inyector de contexto",
+      "description": "Formatea memory.knowledge_chunks dentro del texto del mensaje usando una plantilla.",
+      "ui_category": "Memoria y RAG",
+      "ports": {
+        "text_input": "Mensaje",
+        "text_output": "Inyectado"
+      },
+      "fields": {
+        "template": {
+          "title": "Plantilla de inyección ({context} y {question})"
+        }
+      }
+    }
+  }
+}

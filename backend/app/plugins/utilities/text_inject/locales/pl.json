@@ -1,0 +1,25 @@
+{
+  "plugin": {
+    "name": "Wstrzyknięcie tekstu",
+    "description": "Emituje skonfigurowany statyczny komunikat (lub losowy wariant) wyrenderowany przez Jinja2."
+  },
+  "nodes": {
+    "text_inject": {
+      "name": "Wstrzyknięcie tekstu",
+      "description": "Zastąp treść wiadomości stałym lub losowo wybranym tekstem (przydatne do gotowych odpowiedzi w gałęziach).",
+      "ui_category": "Routing i przepływ",
+      "ports": {
+        "text_input": "Wejście",
+        "text_output": "Tekst"
+      },
+      "fields": {
+        "message_text": {
+          "title": "Treść wiadomości"
+        },
+        "message_variants": {
+          "title": "Losowe warianty (jeden w linii, nadpisuje Treść wiadomości)"
+        }
+      }
+    }
+  }
+}

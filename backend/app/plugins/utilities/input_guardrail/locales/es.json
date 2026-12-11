@@ -1,0 +1,32 @@
+{
+  "plugin": {
+    "name": "Filtro de entrada",
+    "description": "Validación rápida de longitud, regex y prompt-injection con salidas 'allowed' o 'blocked'."
+  },
+  "nodes": {
+    "input_guardrail": {
+      "name": "Filtro de entrada",
+      "description": "Conecta 'Permitido' al pipeline y 'Bloqueado' directamente a la Salida OpenAI API.",
+      "ui_category": "Seguridad y calidad",
+      "ports": {
+        "text_input": "Entrada",
+        "allowed": "Permitido",
+        "blocked": "Bloqueado"
+      },
+      "fields": {
+        "max_chars": {
+          "title": "Longitud máxima de entrada (0 = ilimitado)"
+        },
+        "block_prompt_injection": {
+          "title": "Bloquear patrones comunes de prompt-injection"
+        },
+        "blocked_patterns": {
+          "title": "Regex / palabras bloqueadas (una por línea)"
+        },
+        "blocked_response": {
+          "title": "Texto de respuesta al bloquear"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "plugin": {
+    "name": "Inyección de texto",
+    "description": "Emite un mensaje estático configurado (o una línea aleatoria de variantes) renderizado con Jinja2."
+  },
+  "nodes": {
+    "text_inject": {
+      "name": "Inyección de texto",
+      "description": "Reemplaza el contenido del mensaje por un texto fijo o variante aleatoria.",
+      "ui_category": "Enrutamiento y flujo",
+      "ports": {
+        "text_input": "Entrada",
+        "text_output": "Texto"
+      },
+      "fields": {
+        "message_text": {
+          "title": "Texto del mensaje"
+        },
+        "message_variants": {
+          "title": "Variantes aleatorias (una por línea, sobrescribe el Texto)"
+        }
+      }
+    }
+  }
+}

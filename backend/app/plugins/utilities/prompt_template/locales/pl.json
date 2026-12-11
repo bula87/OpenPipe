@@ -1,0 +1,32 @@
+{
+  "plugin": {
+    "name": "Transformacja promptu / tekstu",
+    "description": "Renderuje bezpieczny szablon Jinja2, aby przekształcić treść wiadomości lub ustawić zmienną kontekstu."
+  },
+  "nodes": {
+    "prompt_template": {
+      "name": "Transformacja promptu / tekstu",
+      "description": "Przekształć message.data lub oblicz zmienną w system_variables.<target_key> za pomocą Jinja2.",
+      "ui_category": "Routing i przepływ",
+      "ports": {
+        "text_input": "Wejście",
+        "text_output": "Wyjście"
+      },
+      "fields": {
+        "mode": {
+          "title": "Tryb wyjścia",
+          "enumNames": [
+            "Zastąp tekst wiadomości",
+            "Zapisz wynik w system_variables.<target_key>"
+          ]
+        },
+        "target_key": {
+          "title": "Nazwa zmiennej docelowej"
+        },
+        "template": {
+          "title": "Szablon Jinja2"
+        }
+      }
+    }
+  }
+}

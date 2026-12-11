@@ -7,6 +7,7 @@ import {
   type EdgeProps,
 } from '@xyflow/react';
 import { Trash2 } from 'lucide-react';
+import { useI18n } from '../../../i18n';
 
 export const DeletableEdge: React.FC<EdgeProps> = ({
   id,
@@ -20,6 +21,7 @@ export const DeletableEdge: React.FC<EdgeProps> = ({
   markerEnd,
   selected,
 }) => {
+  const { t } = useI18n();
   const { deleteElements } = useReactFlow();
   const [edgePath, labelX, labelY] = getBezierPath({
     sourceX,
@@ -61,8 +63,8 @@ export const DeletableEdge: React.FC<EdgeProps> = ({
             <button
               type="button"
               onClick={handleDelete}
-              title="Delete connection"
-              aria-label="Delete connection"
+              title={t('dag.deleteEdge')}
+              aria-label={t('dag.deleteEdge')}
               className="w-7 h-7 rounded-full bg-white hover:bg-rose-50 active:scale-95 border border-rose-300 text-rose-600 shadow-md flex items-center justify-center transition-all"
             >
               <Trash2 className="w-3.5 h-3.5" />

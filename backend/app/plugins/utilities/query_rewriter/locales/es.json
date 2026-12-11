@@ -1,0 +1,31 @@
+{
+  "plugin": {
+    "name": "Reescritor de consultas",
+    "description": "Convierte preguntas de seguimiento en consultas independientes para RAG/LTM sin alterar el mensaje original."
+  },
+  "nodes": {
+    "query_rewriter": {
+      "name": "Reescritor de consultas",
+      "description": "Colócalo antes de Buscar en base de conocimiento / Memoria a largo plazo. Genera context['retrieval_query'].",
+      "ui_category": "Memoria y RAG",
+      "ports": {
+        "text_input": "Entrada",
+        "text_output": "Con consulta"
+      },
+      "fields": {
+        "rewriter_provider_id": {
+          "title": "Proveedor LLM reescritor"
+        },
+        "failover_provider_id": {
+          "title": "Proveedor LLM de respaldo (opcional)"
+        },
+        "max_history_turns": {
+          "title": "Turnos recientes a incluir"
+        },
+        "system_prompt": {
+          "title": "Prompt del reescritor"
+        }
+      }
+    }
+  }
+}

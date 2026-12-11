@@ -1,0 +1,46 @@
+{
+  "plugin": {
+    "name": "Enrutador de condiciones / intenciones",
+    "description": "Dirige mensajes a route_1, route_2, route_3 o predeterminado según intención, estado de ánimo, regex o expresión Jinja."
+  },
+  "nodes": {
+    "condition_router": {
+      "name": "Enrutador de condiciones / intenciones",
+      "description": "Evalúa Ruta 1 → Ruta 2 → Ruta 3 en orden y emite SOLO por el primer puerto coincidente (o Predeterminado).",
+      "ui_category": "Enrutamiento y flujo",
+      "ports": {
+        "text_input": "Entrada",
+        "route_1": "Ruta 1",
+        "route_2": "Ruta 2",
+        "route_3": "Ruta 3",
+        "default": "Predeterminada"
+      },
+      "fields": {
+        "match_mode": {
+          "title": "Modo de coincidencia",
+          "enumNames": [
+            "Etiqueta de intención (separadas por comas, ej. grammar,vocabulary)",
+            "Etiqueta de estado de ánimo (separadas por comas)",
+            "ID de etapa de progreso (separadas por comas, ej. A1,A2)",
+            "Fase de progreso (active, test_ready, test_proposed, test_in_progress)",
+            "Modo de paso de progreso (teaching vs checking)",
+            "Regex sobre el texto del usuario",
+            "Expresión booleana Jinja2 (ej. progression.readiness_score >= 80)"
+          ]
+        },
+        "route_1_rule": {
+          "title": "Condición de Ruta 1",
+          "placeholder": "grammar,explanation"
+        },
+        "route_2_rule": {
+          "title": "Condición de Ruta 2",
+          "placeholder": "quiz,exercise"
+        },
+        "route_3_rule": {
+          "title": "Condición de Ruta 3",
+          "placeholder": "opcional"
+        }
+      }
+    }
+  }
+}

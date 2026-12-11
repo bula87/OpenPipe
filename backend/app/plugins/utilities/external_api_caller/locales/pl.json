@@ -1,0 +1,48 @@
+{
+  "plugin": {
+    "name": "Wywołanie zewnętrznego API",
+    "description": "Wywołuje dowolny endpoint REST/GraphQL HTTP i wstrzykuje odpowiedź do llm_context.custom.<key> lub treści."
+  },
+  "nodes": {
+    "external_api_caller": {
+      "name": "Wywołanie zewnętrznego API",
+      "description": "Pobieraj dane zewnętrzne (słowniki, pogoda, CRM, webhooki) z szablonami Jinja2 w URL/nagłówkach/treści.",
+      "ui_category": "Integracje",
+      "ports": {
+        "text_input": "Wyzwalacz",
+        "text_output": "Odpowiedź"
+      },
+      "fields": {
+        "method": {
+          "title": "Metoda HTTP"
+        },
+        "url": {
+          "title": "URL (obsługuje {{ data }} / Jinja2)",
+          "placeholder": "https://api.dictionaryapi.dev/api/v2/entries/es/{{ data }}"
+        },
+        "headers": {
+          "title": "Nagłówki (JSON)"
+        },
+        "body": {
+          "title": "Treść żądania (POST/PUT/PATCH)"
+        },
+        "extract_path": {
+          "title": "Ścieżka JSON do wyodrębnienia (opcjonalnie, np. data.0.definition)"
+        },
+        "output_mode": {
+          "title": "Tryb wyjścia",
+          "enumNames": [
+            "Zapisz w {{ custom.<output_key> }} (zachowaj prompt użytkownika)",
+            "Zastąp treść wiadomości"
+          ]
+        },
+        "output_key": {
+          "title": "Nazwa klucza kontekstu"
+        },
+        "timeout_seconds": {
+          "title": "Limit czasu (sekundy)"
+        }
+      }
+    }
+  }
+}

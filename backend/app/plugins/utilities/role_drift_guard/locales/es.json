@@ -1,0 +1,28 @@
+{
+  "plugin": {
+    "name": "Guardia de coherencia de rol",
+    "description": "Cada N turnos (o ante indicios de prompt-injection) establece system_variables.role_reanchor."
+  },
+  "nodes": {
+    "role_drift_guard": {
+      "name": "Guardia de coherencia de rol",
+      "description": "Evita que los modelos pierdan su rol configurado en conversaciones largas.",
+      "ui_category": "Seguridad y calidad",
+      "ports": {
+        "text_input": "Entrada",
+        "text_output": "Anclado"
+      },
+      "fields": {
+        "interval": {
+          "title": "Reanclar cada N turnos"
+        },
+        "reminder": {
+          "title": "Texto de recordatorio"
+        },
+        "always_guard_injection": {
+          "title": "Activar siempre ante patrones de prompt-injection"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,108 @@
+{
+  "plugin": {
+    "name": "RAG i pamięć długoterminowa",
+    "description": "Wyszukiwanie semantyczne i hybrydowe w bazach wiedzy oraz trwała pamięć długoterminowa sesji."
+  },
+  "nodes": {
+    "rag_retrieval": {
+      "name": "Szukaj w bazie wiedzy",
+      "description": "Przeszukuje bazę wiedzy (używając przepisanego zapytania lub wiadomości użytkownika) i dołącza wyniki do memory.knowledge_chunks.",
+      "ui_category": "Pamięć i RAG",
+      "ports": {
+        "text_input": "Zapytanie",
+        "text_output": "Wzbogacone"
+      },
+      "fields": {
+        "knowledge_base_id": {
+          "title": "Baza wiedzy"
+        },
+        "top_k": {
+          "title": "Liczba wyników (Top K)"
+        },
+        "min_score": {
+          "title": "Minimalny wynik podobieństwa"
+        },
+        "min_query_words": {
+          "title": "Pomiń, jeśli krótsze niż (słowa)"
+        },
+        "memory_scope": {
+          "title": "Zakres pamięci",
+          "enumNames": [
+            "Globalny dla pipeline'u (wspólna baza wiedzy)",
+            "Izolowany na sesję (prywatny dla użytkownika)"
+          ]
+        }
+      }
+    },
+    "ltm_retrieval": {
+      "name": "Przywołaj pamięć długoterminową",
+      "description": "Pobiera trwałe fakty zapamiętane o użytkowniku/sesji i zapisuje w memory.semantic_facts.",
+      "ui_category": "Pamięć i RAG",
+      "ports": {
+        "text_input": "Zapytanie",
+        "text_output": "Wzbogacone"
+      },
+      "fields": {
+        "memory_scope": {
+          "title": "Zakres pamięci",
+          "enumNames": [
+            "Globalny dla pipeline'u (wspólna baza wiedzy)",
+            "Izolowany na sesję (prywatny dla użytkownika)"
+          ]
+        },
+        "embedding_provider_id": {
+          "title": "Dostawca embeddingów (opcjonalnie)"
+        },
+        "top_k": {
+          "title": "Liczba faktów (Top K)"
+        },
+        "min_score": {
+          "title": "Minimalny wynik podobieństwa"
+        }
+      }
+    },
+    "ltm_extractor": {
+      "name": "Zapisz pamięć długoterminową",
+      "description": "Węzeł końcowy za LLM. Wyodrębnia trwałe fakty o użytkowniku i zapisuje je dla Przywołania pamięci długoterminowej.",
+      "ui_category": "Pamięć i RAG",
+      "ports": {
+        "text_input": "Tura rozmowy"
+      },
+      "fields": {
+        "extractor_provider_id": {
+          "title": "Dostawca LLM ekstraktora"
+        },
+        "failover_provider_id": {
+          "title": "Zapasowy dostawca LLM (opcjonalnie)"
+        },
+        "embedding_provider_id": {
+          "title": "Dostawca embeddingów (opcjonalnie)"
+        },
+        "memory_scope": {
+          "title": "Zakres pamięci",
+          "enumNames": [
+            "Globalny dla pipeline'u (wspólna baza wiedzy)",
+            "Izolowany na sesję (prywatny dla użytkownika)"
+          ]
+        },
+        "extraction_prompt": {
+          "title": "Prompt ekstrakcji faktów"
+        }
+      }
+    },
+    "context_injector": {
+      "name": "Wstrzykiwacz kontekstu",
+      "description": "Formatuje memory.knowledge_chunks do treści wiadomości za pomocą szablonu.",
+      "ui_category": "Pamięć i RAG",
+      "ports": {
+        "text_input": "Wiadomość",
+        "text_output": "Wstrzyknięte"
+      },
+      "fields": {
+        "template": {
+          "title": "Szablon wstrzykiwania ({context} i {question})"
+        }
+      }
+    }
+  }
+}

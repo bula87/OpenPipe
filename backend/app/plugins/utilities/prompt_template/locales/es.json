@@ -1,0 +1,32 @@
+{
+  "plugin": {
+    "name": "Transformación de prompt / texto",
+    "description": "Renderiza una plantilla Jinja2 segura para transformar el mensaje o guardar una variable de contexto."
+  },
+  "nodes": {
+    "prompt_template": {
+      "name": "Transformación de prompt / texto",
+      "description": "Transforma message.data o calcula una variable en system_variables.<target_key> con Jinja2.",
+      "ui_category": "Enrutamiento y flujo",
+      "ports": {
+        "text_input": "Entrada",
+        "text_output": "Salida"
+      },
+      "fields": {
+        "mode": {
+          "title": "Modo de salida",
+          "enumNames": [
+            "Reemplazar texto del mensaje",
+            "Guardar resultado en system_variables.<target_key>"
+          ]
+        },
+        "target_key": {
+          "title": "Nombre de variable destino"
+        },
+        "template": {
+          "title": "Plantilla Jinja2"
+        }
+      }
+    }
+  }
+}

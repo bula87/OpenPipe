@@ -1,0 +1,146 @@
+{
+  "plugin": {
+    "name": "Motor de progreso y exámenes",
+    "description": "Motor genérico de etapas con prueba de nivel inicial, planes dinámicos por pasos, fases de enseñanza/práctica y exámenes interactivos."
+  },
+  "nodes": {
+    "progression_tracker": {
+      "name": "Motor de progreso y exámenes",
+      "description": "Conecta read_input → read_output antes del LLM para exponer {{ progression.* }} y exámenes, y la respuesta del LLM a update_input para evaluar cada turno.",
+      "ui_category": "Contexto",
+      "ports": {
+        "read_input": "Lectura y exámenes (pre-LLM)",
+        "update_input": "Evaluar turno (post-LLM)",
+        "read_output": "Con progreso"
+      },
+      "fields": {
+        "stages_json": {
+          "title": "Etapas de progreso, hitos y reglas",
+          "description": "Define niveles/etapas, hitos, criterios escritos de evaluación e instrucciones de comportamiento (o carga una plantilla)."
+        },
+        "initial_stage_id": {
+          "title": "ID de etapa inicial (opcional)",
+          "placeholder": "Por defecto la primera etapa (ej. A1)"
+        },
+        "evaluator_provider_id": {
+          "title": "Proveedor LLM evaluador, planificador y exámenes",
+          "description": "LLM usado para evaluar progreso, generar planes por pasos, crear exámenes y calificar respuestas abiertas."
+        },
+        "failover_provider_id": {
+          "title": "Proveedor de respaldo del evaluador (opcional)"
+        },
+        "enable_welcome_test": {
+          "title": "Ofrecer prueba de nivel en sesión nueva (una vez)",
+          "description": "Cuando está activo, el asistente pregunta una vez en el turno 1 si el usuario desea una prueba de nivel inicial."
+        },
+        "welcome_test_question_count": {
+          "title": "Preguntas en la prueba de nivel inicial"
+        },
+        "enable_step_plan": {
+          "title": "Generar plan dinámico paso a paso",
+          "description": "Crea un plan ordenado desde el nivel actual al siguiente con navegación, repetición y salto de pasos."
+        },
+        "steps_per_stage": {
+          "title": "Pasos por etapa del plan"
+        },
+        "enable_teach_and_check_phases": {
+          "title": "Pasos en dos fases: Enseñanza → Práctica interactiva",
+          "description": "Cuando está activo, cada paso presenta primero subfases de explicación y ejemplos antes de ejercicios interactivos."
+        },
+        "teaching_subphases_per_step": {
+          "title": "Subfases de enseñanza por paso"
+        },
+        "checking_style": {
+          "title": "Estilo de práctica del paso",
+          "enumNames": [
+            "Ejercicios interactivos + feedback del tutor (recomendado)",
+            "Preguntas conversacionales en el chat"
+          ]
+        },
+        "allow_direct_step_skip": {
+          "title": "Permitir saltar paso directamente («Solo saltar»)"
+        },
+        "allow_test_step_skip": {
+          "title": "Permitir saltar paso con mini-examen («Saltar con test»)"
+        },
+        "step_test_question_count": {
+          "title": "Preguntas del mini-examen de paso"
+        },
+        "step_test_pass_score": {
+          "title": "Nota mínima del mini-examen (%)"
+        },
+        "evaluation_rules": {
+          "title": "Reglas / rúbrica global de evaluación"
+        },
+        "default_advancement_mode": {
+          "title": "Modo de avance de etapa por defecto",
+          "enumNames": [
+            "Con examen (proponer y calificar al estar listo)",
+            "Evaluación directa por IA (avance automático al cumplir el objetivo)"
+          ]
+        },
+        "goal_trigger_mode": {
+          "title": "Disparador del objetivo de progreso",
+          "enumNames": [
+            "Preparación IA + turnos/tiempo mínimos (recomendado)",
+            "Solo evaluación IA e hitos",
+            "Número fijo de turnos en la etapa",
+            "Tiempo fijo en la etapa (minutos)"
+          ]
+        },
+        "advancement_threshold": {
+          "title": "Umbral de preparación IA (%)"
+        },
+        "require_all_milestones": {
+          "title": "Requerir todos los hitos de la etapa completados"
+        },
+        "goal_turns_in_stage": {
+          "title": "Turnos objetivo en la etapa"
+        },
+        "goal_minutes_in_stage": {
+          "title": "Minutos objetivo en la etapa"
+        },
+        "evaluation_cadence_turns": {
+          "title": "Evaluar cada N turnos"
+        },
+        "history_turns_window": {
+          "title": "Ventana de turnos pasados para evaluar"
+        },
+        "allowed_question_types": {
+          "title": "Caja de exámenes — formatos de pregunta activos"
+        },
+        "test_delivery_mode": {
+          "title": "Modo de entrega del examen",
+          "enumNames": [
+            "Hoja interactiva única (recomendado)",
+            "Una pregunta por turno (multiturno)"
+          ]
+        },
+        "test_question_count": {
+          "title": "Preguntas por examen de etapa"
+        },
+        "test_pass_score": {
+          "title": "Nota mínima del examen de etapa (%)"
+        },
+        "allow_demotion": {
+          "title": "Permitir bajar de nivel (descenso)"
+        },
+        "demote_below_score": {
+          "title": "Bajar de nivel por debajo de (%)"
+        },
+        "allow_multi_stage_jump": {
+          "title": "Permitir salto de varias etapas con nota alta"
+        },
+        "allow_on_demand_test": {
+          "title": "Permitir al usuario pedir el examen antes"
+        },
+        "propose_cooldown_turns": {
+          "title": "Turnos de espera tras rechazar o suspender"
+        },
+        "reset_progression": {
+          "title": "Reiniciar todos los estados de progreso del pipeline"
+        }
+      }
+    }
+  }
+}

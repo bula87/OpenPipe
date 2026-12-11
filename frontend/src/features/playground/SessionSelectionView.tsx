@@ -224,7 +224,7 @@ export const SessionSelectionView: React.FC<SessionSelectionViewProps> = ({
                         >
                           <button
                             type="button"
-                            title={s.pinned ? 'Unpin' : 'Pin'}
+                            title={s.pinned ? t('chat.unpin') : t('chat.pin')}
                             onClick={() => onTogglePin(s)}
                             className={`p-1.5 rounded-full hover:bg-[#F7F5F0] ${
                               s.pinned ? 'text-[#E57A42]' : 'text-[#8E8980] hover:text-[#1E1D1B]'
@@ -234,7 +234,7 @@ export const SessionSelectionView: React.FC<SessionSelectionViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            title="Rename"
+                            title={t('chat.rename')}
                             onClick={() => {
                               setEditingId(s.id);
                               setDraftTitle(s.title);
@@ -245,14 +245,13 @@ export const SessionSelectionView: React.FC<SessionSelectionViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            title="Delete chat"
+                            title={t('chat.deleteChat')}
                             onClick={() => {
                               void (async () => {
                                 const ok = await confirmDialog({
-                                  title: `Delete "${s.title || 'New Chat'}"?`,
-                                  message:
-                                    'This chat session and all of its saved progress and quizzes will be permanently deleted.',
-                                  confirmLabel: 'Delete Chat',
+                                  title: t('chat.deleteConfirmTitle', { title: s.title || t('chat.newChat') }),
+                                  message: t('chat.deleteConfirmBody'),
+                                  confirmLabel: t('chat.deleteConfirmBtn'),
                                   variant: 'danger',
                                 });
                                 if (ok) onDeleteSession(s.id);
@@ -271,7 +270,7 @@ export const SessionSelectionView: React.FC<SessionSelectionViewProps> = ({
                         {stripPreviewMarkdown(s.last_message_preview)}
                       </p>
                     ) : (
-                      <p className="text-xs text-[#9A948A] italic">No messages yet — tap to start</p>
+                      <p className="text-xs text-[#9A948A] italic">{t('chat.noMessagesYet')}</p>
                     )}
                   </div>
 
@@ -291,7 +290,7 @@ export const SessionSelectionView: React.FC<SessionSelectionViewProps> = ({
                     )}
                     {quizActive && (
                       <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#EAF6EF] border border-[#BFE3CE] text-[#236B42]">
-                        Quiz Ready
+                        {t('chat.quizReady')}
                       </span>
                     )}
                   </div>

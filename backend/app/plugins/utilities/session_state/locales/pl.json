@@ -1,0 +1,36 @@
+{
+  "plugin": {
+    "name": "Stan sesji",
+    "description": "Dwukierunkowy strukturalny stan JSON na użytkownika/sesję (np. profil ucznia, postęp, otwarte zadania)."
+  },
+  "nodes": {
+    "session_state": {
+      "name": "Stan sesji",
+      "description": "Podłącz read_input → read_output przed LLM, aby udostępnić {{ state.<key> }}, oraz odpowiedź LLM do update_input do automatycznej aktualizacji JSON.",
+      "ui_category": "Kontekst",
+      "ports": {
+        "read_input": "Odczyt (przed LLM)",
+        "update_input": "Aktualizacja (po LLM)",
+        "read_output": "Ze stanem"
+      },
+      "fields": {
+        "default_state_json": {
+          "title": "Początkowy domyślny stan (JSON)"
+        },
+        "updater_provider_id": {
+          "title": "Dostawca LLM aktualizujący stan (opcjonalnie)",
+          "description": "Szybki model LLM używany na update_input do scalania nowych informacji w stanie JSON."
+        },
+        "failover_provider_id": {
+          "title": "Zapasowy dostawca LLM (opcjonalnie)"
+        },
+        "update_instructions": {
+          "title": "Instrukcje aktualizacji stanu"
+        },
+        "reset_state": {
+          "title": "Zresetuj wszystkie stany sesji dla pipeline'u"
+        }
+      }
+    }
+  }
+}

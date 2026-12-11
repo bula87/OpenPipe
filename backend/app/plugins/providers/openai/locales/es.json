@@ -1,0 +1,54 @@
+{
+  "plugin": {
+    "name": "LLM compatible con OpenAI",
+    "description": "Conecta con cualquier API de chat completions compatible con OpenAI (OpenAI, OpenRouter, Ollama, vLLM, NIM)."
+  },
+  "nodes": {
+    "universal_llm": {
+      "name": "Procesador LLM",
+      "description": "Genera respuestas usando un proveedor LLM principal con respaldo automático opcional.",
+      "ui_category": "Modelos IA",
+      "ports": {
+        "text_input": "Prompt",
+        "text_output": "Respuesta"
+      },
+      "fields": {
+        "provider_instance_id": {
+          "title": "Proveedor LLM principal"
+        },
+        "failover_provider_id": {
+          "title": "Proveedor LLM de respaldo (opcional)",
+          "description": "Se usa automáticamente si el proveedor principal falla o devuelve 429/5xx."
+        },
+        "system_prompt": {
+          "title": "Prompt del sistema (plantilla Jinja2)",
+          "description": "Plantilla Jinja2 en sandbox. Haz clic en las variables abajo para insertar contexto."
+        },
+        "turn_context_framing": {
+          "title": "Encuadre del contexto por turno"
+        },
+        "streaming": {
+          "title": "Activar streaming de tokens"
+        },
+        "temperature": {
+          "title": "Temperatura"
+        },
+        "max_tokens": {
+          "title": "Máximo de tokens"
+        },
+        "top_p": {
+          "title": "Top P"
+        },
+        "response_format_mode": {
+          "title": "Formato de respuesta"
+        },
+        "stop": {
+          "title": "Secuencias de parada (una por línea)"
+        },
+        "extra_body": {
+          "title": "Cuerpo JSON extra (avanzado)"
+        }
+      }
+    }
+  }
+}

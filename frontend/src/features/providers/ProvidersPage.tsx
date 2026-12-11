@@ -395,7 +395,7 @@ export const ProvidersPage: React.FC = () => {
                 <button
                   onClick={() => remove(p.id)}
                   className="p-2 rounded-full hover:bg-rose-50 text-[#9B958C] hover:text-rose-600 transition-colors shrink-0"
-                  title="Delete provider"
+                  title={t('common.delete')}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -414,8 +414,8 @@ export const ProvidersPage: React.FC = () => {
           >
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-base font-bold text-[#1E1D1B]">Add Upstream Provider</h2>
-                <p className="text-xs text-[#6E6A63] mt-0.5">Choose a preset or enter any OpenAI-compatible endpoint.</p>
+                <h2 className="text-base font-bold text-[#1E1D1B]">{t('providers.addModalTitle')}</h2>
+                <p className="text-xs text-[#6E6A63] mt-0.5">{t('providers.addModalSubtitle')}</p>
               </div>
               <button
                 type="button"

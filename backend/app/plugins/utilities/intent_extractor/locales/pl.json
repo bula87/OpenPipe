@@ -1,0 +1,31 @@
+{
+  "plugin": {
+    "name": "Ekstraktor intencji",
+    "description": "Klasyfikuje wiadomość użytkownika do zdefiniowanych intencji i zapisuje w routing.intent."
+  },
+  "nodes": {
+    "intent_extractor": {
+      "name": "Ekstraktor intencji",
+      "description": "Połącz z Routerem warunków, aby kierować różne intencje do wyspecjalizowanych gałęzi.",
+      "ui_category": "Routing i przepływ",
+      "ports": {
+        "text_input": "Wejście",
+        "text_output": "Sklasyfikowane"
+      },
+      "fields": {
+        "classifier_provider_id": {
+          "title": "Dostawca LLM klasyfikatora"
+        },
+        "failover_provider_id": {
+          "title": "Zapasowy dostawca LLM (opcjonalnie)"
+        },
+        "intents": {
+          "title": "Intencje (etykieta: opis w osobnych liniach)"
+        },
+        "fallback_intent": {
+          "title": "Domyślna intencja"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "plugin": {
+    "name": "Pamięć robocza",
+    "description": "Dwukierunkowy bufor pamięci krótkoterminowej z automatycznym streszczaniem w tle."
+  },
+  "nodes": {
+    "working_memory": {
+      "name": "Pamięć robocza",
+      "description": "Podłącz retrieval_input → retrieval_output przed LLM, aby wstrzykiwać ostatnie pary i streszczenie, oraz odpowiedź LLM do updater_input do zapisu tury.",
+      "ui_category": "Pamięć i RAG",
+      "ports": {
+        "retrieval_input": "Odczyt (przed LLM)",
+        "updater_input": "Zapis (po LLM)",
+        "retrieval_output": "Z pamięcią"
+      },
+      "fields": {
+        "memory_scope": {
+          "title": "Zakres pamięci",
+          "enumNames": [
+            "Izolowany na sesję (na użytkownika/wątek — zalecane)",
+            "Globalny dla pipeline'u (wspólny dla wszystkich)"
+          ]
+        },
+        "session_key": {
+          "title": "Jawne nadpisanie klucza sesji (opcjonalnie)"
+        },
+        "guaranteed_pairs": {
+          "title": "Ostatnie pary dosłowne",
+          "description": "Liczba ostatnich par użytkownik/asystent zawsze wysyłanych dosłownie do LLM."
+        },
+        "summary_buffer_pairs": {
+          "title": "Streszczaj co N niestreszczonych par"
+        },
+        "summariser_provider_id": {
+          "title": "Dostawca LLM streszczacza (opcjonalnie)",
+          "description": "Mały/szybki LLM używany w tle do kompresowania starszych tur w memory.working_summary."
+        },
+        "summariser_failover_provider_id": {
+          "title": "Zapasowy dostawca streszczacza (opcjonalnie)"
+        },
+        "summariser_prompt": {
+          "title": "Prompt streszczacza"
+        },
+        "clear_memory": {
+          "title": "Wyczyść pamięć roboczą"
+        }
+      }
+    }
+  }
+}

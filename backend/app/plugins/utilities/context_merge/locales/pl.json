@@ -1,0 +1,17 @@
+{
+  "plugin": {
+    "name": "Scalanie kontekstu",
+    "description": "Węzeł złączenia: czeka na wszystkie równoległe gałęzie, scala llm_context i emituje jedną wiadomość."
+  },
+  "nodes": {
+    "context_merge": {
+      "name": "Scalanie kontekstu",
+      "description": "Połącz dowolną liczbę równoległych gałęzi (RAG, Pamięć, Stan sesji, Persona, Intencja) przed węzłem LLM.",
+      "ui_category": "Routing i przepływ",
+      "ports": {
+        "text_input": "Gałęzie",
+        "text_output": "Scalone"
+      }
+    }
+  }
+}

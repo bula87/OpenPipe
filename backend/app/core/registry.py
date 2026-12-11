@@ -4,14 +4,22 @@ from __future__ import annotations
 import asyncio
 import importlib
 import inspect
+import json
 import logging
 import pkgutil
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Type
 
 from fastapi import FastAPI
 
 from app.plugins.base import BasePlugin, PluginStartupContext
-from app.schemas.plugin import ManifestsResponse, NodeManifest, PluginManifest
+from app.schemas.plugin import (
+    ManifestsResponse,
+    NodeManifest,
+    NodeTranslation,
+    PluginManifest,
+    PluginTranslation,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -118,10 +126,60 @@ class PluginRegistry:
         return None
 
     @classmethod
+    def _attach_plugin_locales(cls, pcls: Type[BasePlugin], manifest: PluginManifest) -> None:
+        """Auto-load optional `<plugin_dir>/locales/<lang>.json` files into manifest.i18n."""
+        try:
+            src_file = inspect.getfile(pcls)
+        except (TypeError, OSError):
+            return
+        locales_dir = Path(src_file).resolve().parent / "locales"
+        if not locales_dir.is_dir():
+            return
+
+        for json_path in sorted(locales_dir.glob("*.json")):
+            locale_code = json_path.stem.strip().lower()
+            if not locale_code:
+                continue
+            try:
+                raw = json.loads(json_path.read_text(encoding="utf-8"))
+                if not isinstance(raw, dict):
+                    continue
+            except Exception as exc:
+                logger.warning("Skipping invalid plugin locale file %s: %s", json_path, exc)
+                continue
+
+            plug_data = raw.get("plugin")
+            if isinstance(plug_data, dict):
+                try:
+                    manifest.i18n[locale_code] = PluginTranslation(**plug_data)
+                except Exception as exc:
+                    logger.warning("Invalid plugin translation in %s: %s", json_path, exc)
+
+            nodes_data = raw.get("nodes")
+            if isinstance(nodes_data, dict):
+                targets: List[NodeManifest] = list(manifest.provided_nodes)
+                if manifest.capability_node_blueprint is not None:
+                    targets.append(manifest.capability_node_blueprint)
+                for node in targets:
+                    n_raw = nodes_data.get(node.node_type_id)
+                    if isinstance(n_raw, dict):
+                        try:
+                            node.i18n[locale_code] = NodeTranslation(**n_raw)
+                        except Exception as exc:
+                            logger.warning(
+                                "Invalid node translation for %s in %s: %s",
+                                node.node_type_id,
+                                json_path,
+                                exc,
+                            )
+
+    @classmethod
     def _collect_manifests(cls) -> None:
         for pid, pcls in cls._plugins.items():
             try:
-                cls._manifests[pid] = pcls.get_manifest()
+                manifest = pcls.get_manifest()
+                cls._attach_plugin_locales(pcls, manifest)
+                cls._manifests[pid] = manifest
             except Exception as exc:
                 logger.error("Failed to collect manifest for %s: %s", pid, exc)
 

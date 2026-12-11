@@ -44,10 +44,9 @@ See [docs/plugins-and-nodes.md](docs/plugins-and-nodes.md) for a complete walkth
 
 ## Adding a UI Translation
 
-OpenPipe defaults to English (`en`) and includes Polish (`pl`) and Spanish (`es`). Adding a new language takes 3 steps:
-1. Copy `frontend/src/i18n/locales/en.ts` to `frontend/src/i18n/locales/<code >.ts` (e.g. `de.ts` or `fr.ts`) and translate every string (TypeScript enforces complete keys via `TranslationDict`).
-2. Register the new locale in `AVAILABLE_LOCALES`, `LOCALE_BUNDLES`, and `LocaleCode` in `frontend/src/i18n/index.ts`.
-3. Run `cd frontend && npm run test -- --run` to verify no keys are missing or empty.
+OpenPipe defaults to English (`en`) and includes Polish (`pl`) and Spanish (`es`).
+- **Studio UI**: Copy `frontend/src/i18n/locales/en.ts` to `frontend/src/i18n/locales/<code>.ts`, register it in `frontend/src/i18n/index.ts`, and run `cd frontend && npm run test -- --run`.
+- **Plugin Nodes (self-contained)**: Keep `plugin.py` in pure English and drop an optional `locales/<code>.json` file inside any plugin folder (`backend/app/plugins/<category>/<plugin>/locales/<code>.json`) with `plugin` and `nodes.<node_type_id>` translations (`name`, `description`, `ui_category`, `ports`, `fields`). `PluginRegistry` auto-discovers it with zero frontend edits.
 
 ## Pull Request Guidelines
 1. Fork the repository and create a feature branch from `main`.

@@ -1,0 +1,32 @@
+{
+  "plugin": {
+    "name": "Strażnik wejścia",
+    "description": "Szybka walidacja długości, regexów i prompt-injection kierująca do 'allowed' lub 'blocked'."
+  },
+  "nodes": {
+    "input_guardrail": {
+      "name": "Strażnik wejścia",
+      "description": "Podłącz 'Dozwolone' do pipeline'u, a 'Zablokowane' bezpośrednio do Wyjścia OpenAI API.",
+      "ui_category": "Ochrona i jakość",
+      "ports": {
+        "text_input": "Wejście",
+        "allowed": "Dozwolone",
+        "blocked": "Zablokowane"
+      },
+      "fields": {
+        "max_chars": {
+          "title": "Maks. długość wejścia (0 = bez limitu)"
+        },
+        "block_prompt_injection": {
+          "title": "Blokuj typowe wzorce prompt-injection"
+        },
+        "blocked_patterns": {
+          "title": "Zablokowane regexy / słowa kluczowe (jedno w linii)"
+        },
+        "blocked_response": {
+          "title": "Tekst odpowiedzi przy blokadzie"
+        }
+      }
+    }
+  }
+}

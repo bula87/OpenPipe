@@ -1,0 +1,31 @@
+{
+  "plugin": {
+    "name": "Extractor de intenciones",
+    "description": "Clasifica el texto del usuario en intenciones definidas y las guarda en routing.intent."
+  },
+  "nodes": {
+    "intent_extractor": {
+      "name": "Extractor de intenciones",
+      "description": "Combínalo con el Enrutador de condiciones para enviar cada intención a una rama especializada.",
+      "ui_category": "Enrutamiento y flujo",
+      "ports": {
+        "text_input": "Entrada",
+        "text_output": "Clasificado"
+      },
+      "fields": {
+        "classifier_provider_id": {
+          "title": "Proveedor LLM clasificador"
+        },
+        "failover_provider_id": {
+          "title": "Proveedor LLM de respaldo (opcional)"
+        },
+        "intents": {
+          "title": "Intenciones (etiqueta: descripción por línea)"
+        },
+        "fallback_intent": {
+          "title": "Intención por defecto"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "plugin": {
+    "name": "Analizator emocji i tonu",
+    "description": "Wykrywa emocje/ton użytkownika (np. zagubiony, sfrustrowany, ciekawy) i zapisuje w llm_context.affective."
+  },
+  "nodes": {
+    "emotion_analyzer": {
+      "name": "Analizator emocji i tonu",
+      "description": "Przydatny dla tutorów i botów wsparcia dostosowujących tempo do nastroju użytkownika.",
+      "ui_category": "Kontekst",
+      "ports": {
+        "text_input": "Wejście",
+        "text_output": "Z nastrojem"
+      },
+      "fields": {
+        "classifier_provider_id": {
+          "title": "Dostawca LLM klasyfikatora"
+        },
+        "failover_provider_id": {
+          "title": "Zapasowy dostawca LLM (opcjonalnie)"
+        },
+        "moods": {
+          "title": "Etykiety nastroju (etykieta: opis w osobnych liniach)"
+        }
+      }
+    }
+  }
+}

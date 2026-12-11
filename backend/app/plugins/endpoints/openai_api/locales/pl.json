@@ -1,0 +1,71 @@
+{
+  "plugin": {
+    "name": "API kompatybilne z OpenAI",
+    "description": "Udostępnia włączone pipeline'y jako standardowe modele OpenAI na /v1/models i /v1/chat/completions."
+  },
+  "nodes": {
+    "openai_api_ingress": {
+      "name": "Wejście OpenAI API",
+      "description": "Punkt wejścia modelu OpenAI. Ustaw unikalny Model Slug (np. 'spanish-teacher'), aby zewnętrzne narzędzia mogły wywoływać pipeline.",
+      "ui_category": "Wejście / Wyjście OpenAI",
+      "ports": {
+        "text_output": "Prompt użytkownika"
+      },
+      "fields": {
+        "model_slug": {
+          "title": "Model Slug (ID modelu OpenAI)",
+          "description": "ID modelu przekazywane przez klientów do /v1/chat/completions i widoczne w /v1/models. Musi być unikalne.",
+          "placeholder": "spanish-teacher"
+        },
+        "description": {
+          "title": "Opis modelu",
+          "description": "Opcjonalny opis roli tego modelu."
+        },
+        "history_mode": {
+          "title": "Tryb historii rozmowy",
+          "description": "Określa, jak wcześniejsze wiadomości z tablicy messages[] współpracują z Pamięcią roboczą.",
+          "enumNames": [
+            "Auto (użyj Pamięci roboczej jeśli podłączona, inaczej messages[])",
+            "Tylko pamięć pipeline'u (ignoruj historię klienta)",
+            "Tylko messages[] klienta (tryb bezstanowy)"
+          ]
+        },
+        "caller_system_prompt_mode": {
+          "title": "Obsługa system promptu klienta",
+          "enumNames": [
+            "Udostępnij jako {{ caller.system_prompt }} (zalecane)",
+            "Ignoruj komunikaty systemowe klienta",
+            "Dodaj przed system promptem LLM",
+            "Dodaj po system prompcie LLM"
+          ]
+        },
+        "session_key_strategy": {
+          "title": "Strategia ID sesji (dla pamięci i stanu)",
+          "enumNames": [
+            "X-Session-Id / pole 'user' OpenAI (fallback do hasha wątku)",
+            "Deterministyczny hash pierwszej wiadomości (najlepsze dla Open WebUI/ChatBox)",
+            "Stała wspólna sesja ('default')"
+          ]
+        },
+        "allow_caller_params": {
+          "title": "Zezwól klientowi nadpisywać parametry",
+          "description": "Gdy włączone, parametry temperature, max_tokens, top_p i stop od klienta nadpisują ustawienia węzła LLM."
+        }
+      }
+    },
+    "openai_api_egress": {
+      "name": "Wyjście OpenAI API",
+      "description": "Zwraca wynik pipeline'u do klienta OpenAI jako strumień SSE lub standardową odpowiedź JSON.",
+      "ui_category": "Wejście / Wyjście OpenAI",
+      "ports": {
+        "text_input": "Odpowiedź"
+      },
+      "fields": {
+        "include_usage": {
+          "title": "Dołącz zużycie tokenów",
+          "description": "Dołącza liczbę tokenów promptu i odpowiedzi do wyniku OpenAI."
+        }
+      }
+    }
+  }
+}

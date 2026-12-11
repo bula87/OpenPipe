@@ -22,6 +22,7 @@ function formatKeyRateBadge(
   k: ApiKeyRow,
   globalMin: number,
   globalDay: number,
+  t: ReturnType<typeof useI18n>['t'],
 ): { label: string; isCustom: boolean } {
   const hasMin = k.rate_limit_per_min !== null && k.rate_limit_per_min !== undefined;
   const hasDay = k.rate_limit_per_day !== null && k.rate_limit_per_day !== undefined;
@@ -29,7 +30,7 @@ function formatKeyRateBadge(
     const parts: string[] = [];
     parts.push(globalMin > 0 ? `${globalMin}/min` : '∞/min');
     if (globalDay > 0) parts.push(`${globalDay}/day`);
-    return { label: `Default (${parts.join(' · ')})`, isCustom: false };
+    return { label: t('apiKeys.defaultLimit', { val: parts.join(' · ') }), isCustom: false };
   }
   const effMin = hasMin ? k.rate_limit_per_min! : globalMin;
   const effDay = hasDay ? k.rate_limit_per_day! : globalDay;
@@ -45,6 +46,7 @@ const PipelineAccessPicker: React.FC<{
   selected: string[];
   onChange: (next: string[]) => void;
 }> = ({ options, selected, onChange }) => {
+  const { t } = useI18n();
   const allAccess = selected.length === 0;
 
   const toggleSlug = (slug: string) => {
@@ -58,9 +60,9 @@ const PipelineAccessPicker: React.FC<{
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <span className="text-xs font-medium text-[#54514B]">Allowed Pipelines</span>
+        <span className="text-xs font-medium text-[#54514B]">{t('apiKeys.allowedPipelines')}</span>
         <span className="text-[11px] text-[#7A746B]">
-          {allAccess ? 'Full access to all enabled pipelines' : `${selected.length} pipeline${selected.length === 1 ? '' : 's'} selected`}
+          {allAccess ? t('apiKeys.fullAccess') : t('apiKeys.selectedCount', { count: selected.length })}
         </span>
       </div>
 
@@ -75,7 +77,7 @@ const PipelineAccessPicker: React.FC<{
           }`}
         >
           {allAccess && <Check className="w-3.5 h-3.5 text-[#F7945E]" />}
-          All pipelines
+          {t('apiKeys.allPipelines')}
         </button>
 
         {options.map((opt) => {
@@ -103,9 +105,7 @@ const PipelineAccessPicker: React.FC<{
       </div>
 
       {options.length === 0 && (
-        <p className="text-[11px] text-[#8E8980]">
-          No pipelines with an OpenAI API Input node found yet — key will allow all pipelines once created.
-        </p>
+        <p className="text-[11px] text-[#8E8980]">{t('apiKeys.noPipelinesHint')}</p>
       )}
     </div>
   );
@@ -373,7 +373,7 @@ export const ApiKeysPage: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#F2ECE2]">
           <label className="space-y-1">
             <span className="block text-xs font-medium text-[#54514B]">
-              Per-Key Limit: Chat / min <span className="text-[#8E8980] font-normal">(optional)</span>
+              {t('apiKeys.perKeyMin')} <span className="text-[#8E8980] font-normal">{t('apiKeys.optional')}</span>
             </span>
             <input
               type="number"
@@ -381,13 +381,13 @@ export const ApiKeysPage: React.FC = () => {
               max={100000}
               value={newRateMin}
               onChange={(e) => setNewRateMin(e.target.value)}
-              placeholder={`Default (${numGlobalMin > 0 ? numGlobalMin : 'unlimited'})`}
+              placeholder={t('apiKeys.defaultLimit', { val: numGlobalMin > 0 ? String(numGlobalMin) : t('common.unlimited') })}
               className="w-full rounded-2xl border border-[#E5DFD5] bg-[#FAF8F4] focus:bg-white focus:border-[#F7945E] focus:outline-none px-3.5 py-2 text-sm font-mono text-[#1E1D1B] placeholder:font-sans placeholder:text-[#A09A90]"
             />
           </label>
           <label className="space-y-1">
             <span className="block text-xs font-medium text-[#54514B]">
-              Per-Key Limit: Chat / day <span className="text-[#8E8980] font-normal">(optional)</span>
+              {t('apiKeys.perKeyDay')} <span className="text-[#8E8980] font-normal">{t('apiKeys.optional')}</span>
             </span>
             <input
               type="number"
@@ -395,7 +395,7 @@ export const ApiKeysPage: React.FC = () => {
               max={10000000}
               value={newRateDay}
               onChange={(e) => setNewRateDay(e.target.value)}
-              placeholder={`Default (${numGlobalDay > 0 ? numGlobalDay : 'unlimited'})`}
+              placeholder={t('apiKeys.defaultLimit', { val: numGlobalDay > 0 ? String(numGlobalDay) : t('common.unlimited') })}
               className="w-full rounded-2xl border border-[#E5DFD5] bg-[#FAF8F4] focus:bg-white focus:border-[#F7945E] focus:outline-none px-3.5 py-2 text-sm font-mono text-[#1E1D1B] placeholder:font-sans placeholder:text-[#A09A90]"
             />
           </label>
@@ -404,9 +404,7 @@ export const ApiKeysPage: React.FC = () => {
 
       {createdKey && (
         <div className="p-4 rounded-3xl border border-[#BFE3CE] bg-[#EAF6EF] space-y-2 shadow-card">
-          <div className="text-xs font-bold text-[#1F5E3A]">
-            Copy your new API key now — it will not be shown again:
-          </div>
+          <div className="text-xs font-bold text-[#1F5E3A]">{t('apiKeys.copyNow')}</div>
           <div className="flex items-center gap-2">
             <code className="flex-1 p-2.5 rounded-2xl bg-white border border-[#BFE3CE] font-mono text-xs text-[#1E1D1B] break-all">
               {createdKey}
@@ -421,7 +419,7 @@ export const ApiKeysPage: React.FC = () => {
               className="px-3.5 py-2.5 rounded-full bg-[#21201E] hover:bg-[#353330] text-xs font-semibold text-white flex items-center gap-1.5 shrink-0"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-[#4CA976]" /> : <Copy className="w-3.5 h-3.5 text-[#F7945E]" />}
-              {copied ? 'Copied' : 'Copy'}
+              {copied ? t('common.copied') : t('common.copy')}
             </button>
           </div>
         </div>
@@ -431,12 +429,12 @@ export const ApiKeysPage: React.FC = () => {
       <div className="space-y-3">
         {keys.length === 0 && (
           <div className="rounded-3xl border border-[#EAE4DA] bg-white p-6 text-center text-sm text-[#7A746B]">
-            No API keys created yet.
+            {t('apiKeys.empty')}
           </div>
         )}
         {keys.map((k) => {
           const allowed = k.allowed_models || [];
-          const rateBadge = formatKeyRateBadge(k, numGlobalMin, numGlobalDay);
+          const rateBadge = formatKeyRateBadge(k, numGlobalMin, numGlobalDay, t);
           return (
             <div
               key={k.id}
@@ -454,7 +452,7 @@ export const ApiKeysPage: React.FC = () => {
                   <div className="flex items-center flex-wrap gap-1.5">
                     {allowed.length === 0 ? (
                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#EAF6EF] border border-[#BFE3CE] text-[#1F5E3A] text-[11px] font-semibold">
-                        <ShieldCheck className="w-3 h-3" /> All pipelines
+                        <ShieldCheck className="w-3 h-3" /> {t('apiKeys.allPipelines')}
                       </span>
                     ) : (
                       allowed.map((slug) => (
@@ -492,7 +490,7 @@ export const ApiKeysPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void remove(k.id)}
-                  title="Revoke & delete API key"
+                  title={t('apiKeys.revokeConfirm')}
                   className="p-2 rounded-full hover:bg-rose-50 text-[#9B958C] hover:text-rose-600 transition-colors"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -516,7 +514,7 @@ export const ApiKeysPage: React.FC = () => {
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <h2 className="text-base font-bold text-[#1E1D1B] truncate">Edit Key Access &amp; Rate Limits</h2>
+                <h2 className="text-base font-bold text-[#1E1D1B] truncate">{t('apiKeys.editModalTitle')}</h2>
                 <p className="text-xs text-[#6E6A63] mt-0.5 truncate">
                   {editingKey.name} · <span className="font-mono">{editingKey.key_prefix}••••••••</span>
                 </p>
@@ -525,7 +523,7 @@ export const ApiKeysPage: React.FC = () => {
                 type="button"
                 onClick={() => setEditingKey(null)}
                 className="p-1.5 rounded-full hover:bg-[#F2EFE8] text-[#6E6A63] shrink-0"
-                aria-label="Close"
+                aria-label={t('common.close')}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -539,31 +537,31 @@ export const ApiKeysPage: React.FC = () => {
 
             <div className="space-y-2 pt-3 border-t border-[#F0EBE1]">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-[#54514B]">Per-Key Rate Limit Overrides</span>
-                <span className="text-[11px] text-[#8E8980]">Blank = global default · 0 = unlimited</span>
+                <span className="text-xs font-medium text-[#54514B]">{t('apiKeys.perKeyOverrides')}</span>
+                <span className="text-[11px] text-[#8E8980]">{t('apiKeys.overridesHint')}</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="space-y-1">
-                  <span className="block text-[11px] font-medium text-[#6E6A63]">Chat requests / min</span>
+                  <span className="block text-[11px] font-medium text-[#6E6A63]">{t('apiKeys.chatPerMin')}</span>
                   <input
                     type="number"
                     min={0}
                     max={100000}
                     value={editRateMin}
                     onChange={(e) => setEditRateMin(e.target.value)}
-                    placeholder={`Default (${numGlobalMin > 0 ? numGlobalMin : 'unlimited'})`}
+                    placeholder={t('apiKeys.defaultLimit', { val: numGlobalMin > 0 ? String(numGlobalMin) : t('common.unlimited') })}
                     className="w-full rounded-2xl border border-[#E5DFD5] bg-[#FAF8F4] focus:bg-white focus:border-[#F7945E] focus:outline-none px-3.5 py-2 text-sm font-mono text-[#1E1D1B] placeholder:font-sans placeholder:text-[#A09A90]"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="block text-[11px] font-medium text-[#6E6A63]">Chat requests / day</span>
+                  <span className="block text-[11px] font-medium text-[#6E6A63]">{t('apiKeys.chatPerDay')}</span>
                   <input
                     type="number"
                     min={0}
                     max={10000000}
                     value={editRateDay}
                     onChange={(e) => setEditRateDay(e.target.value)}
-                    placeholder={`Default (${numGlobalDay > 0 ? numGlobalDay : 'unlimited'})`}
+                    placeholder={t('apiKeys.defaultLimit', { val: numGlobalDay > 0 ? String(numGlobalDay) : t('common.unlimited') })}
                     className="w-full rounded-2xl border border-[#E5DFD5] bg-[#FAF8F4] focus:bg-white focus:border-[#F7945E] focus:outline-none px-3.5 py-2 text-sm font-mono text-[#1E1D1B] placeholder:font-sans placeholder:text-[#A09A90]"
                   />
                 </label>
@@ -576,14 +574,14 @@ export const ApiKeysPage: React.FC = () => {
                 onClick={() => setEditingKey(null)}
                 className="px-4 py-2 rounded-full text-sm font-medium text-[#6E6A63] hover:bg-[#F2EFE8] transition-colors"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="submit"
                 disabled={savingEdit}
                 className="px-5 py-2 rounded-full bg-[#21201E] hover:bg-[#353330] disabled:opacity-50 text-sm font-semibold text-white shadow-sm transition-colors"
               >
-                {savingEdit ? 'Saving…' : 'Save Changes'}
+                {savingEdit ? t('common.saving') : t('apiKeys.saveChanges')}
               </button>
             </div>
           </form>

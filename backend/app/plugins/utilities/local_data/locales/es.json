@@ -1,0 +1,27 @@
+{
+  "plugin": {
+    "name": "Datos locales y reloj",
+    "description": "Inyecta fecha, hora local, zona horaria y ubicación opcional en llm_context.environmental."
+  },
+  "nodes": {
+    "local_data": {
+      "name": "Datos locales y reloj",
+      "description": "Inyecta fecha, hora y zona horaria en vivo en {{ environmental.* }} sin claves API externas.",
+      "ui_category": "Contexto",
+      "ports": {
+        "text_input": "Entrada",
+        "text_output": "Con hora"
+      },
+      "fields": {
+        "timezone": {
+          "title": "Zona horaria IANA",
+          "placeholder": "Europe/Madrid"
+        },
+        "location_label": {
+          "title": "Etiqueta de ubicación (opcional)",
+          "placeholder": "Madrid, España"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "plugin": {
+    "name": "Czas lokalny i dane",
+    "description": "Wstrzykuje bieżącą datę, godzinę, strefę czasową i opcjonalną lokalizację do llm_context.environmental."
+  },
+  "nodes": {
+    "local_data": {
+      "name": "Czas lokalny i dane",
+      "description": "Wstrzykuje aktualną datę, czas i strefę czasową do {{ environmental.* }} bez zewnętrznych kluczy API.",
+      "ui_category": "Kontekst",
+      "ports": {
+        "text_input": "Wejście",
+        "text_output": "Z czasem"
+      },
+      "fields": {
+        "timezone": {
+          "title": "Strefa czasowa IANA",
+          "placeholder": "Europe/Warsaw"
+        },
+        "location_label": {
+          "title": "Etykieta lokalizacji (opcjonalnie)",
+          "placeholder": "Warszawa, Polska"
+        }
+      }
+    }
+  }
+}

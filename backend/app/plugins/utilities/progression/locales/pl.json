@@ -1,0 +1,146 @@
+{
+  "plugin": {
+    "name": "Silnik progresji i egzaminów",
+    "description": "Generyczny silnik etapów z testem poziomującym, dynamicznymi planami kroków, fazami nauczania/sprawdzania i interaktywnymi egzaminami."
+  },
+  "nodes": {
+    "progression_tracker": {
+      "name": "Silnik progresji i egzaminów",
+      "description": "Podłącz read_input → read_output przed LLM, aby udostępnić {{ progression.* }} i obsługiwać egzaminy, oraz odpowiedź LLM do update_input do oceny postępów.",
+      "ui_category": "Kontekst",
+      "ports": {
+        "read_input": "Odczyt i bramka egzaminu (przed LLM)",
+        "update_input": "Ocena tury (po LLM)",
+        "read_output": "Z progresją"
+      },
+      "fields": {
+        "stages_json": {
+          "title": "Etapy progresji, kamienie milowe i reguły",
+          "description": "Zdefiniuj kolejne poziomy/etapy, kamienie milowe, kryteria oceny oraz instrukcje zachowania (lub załaduj szablon)."
+        },
+        "initial_stage_id": {
+          "title": "ID początkowego etapu (opcjonalnie)",
+          "placeholder": "Domyślnie pierwszy etap (np. A1)"
+        },
+        "evaluator_provider_id": {
+          "title": "Dostawca LLM ewaluatora, planera i egzaminów",
+          "description": "Model LLM oceniający postępy, tworzący plany kroków, egzaminy i sprawdzający odpowiedzi otwarte."
+        },
+        "failover_provider_id": {
+          "title": "Zapasowy dostawca ewaluatora (opcjonalnie)"
+        },
+        "enable_welcome_test": {
+          "title": "Zaproponuj test poziomujący w nowej sesji (jednorazowo)",
+          "description": "Gdy włączone, asystent raz w 1. turze pyta użytkownika o chęć wykonania testu poziomującego."
+        },
+        "welcome_test_question_count": {
+          "title": "Liczba pytań w teście poziomującym"
+        },
+        "enable_step_plan": {
+          "title": "Generuj dynamiczny plan kroków",
+          "description": "Tworzy uporządkowany plan kroków od obecnego poziomu do kolejnego z możliwością powtórek i pomijania."
+        },
+        "steps_per_stage": {
+          "title": "Liczba kroków na etap"
+        },
+        "enable_teach_and_check_phases": {
+          "title": "Dwufazowe kroki: Nauczanie → Interaktywne ćwiczenia",
+          "description": "Gdy włączone, każdy krok najpierw przedstawia materiał i przykłady, a następnie uruchamia ćwiczenia sprawdzające."
+        },
+        "teaching_subphases_per_step": {
+          "title": "Podfazy nauczania na krok"
+        },
+        "checking_style": {
+          "title": "Styl sprawdzania kroku",
+          "enumNames": [
+            "Interaktywne ćwiczenia z narzędziownika + feedback (zalecane)",
+            "Pytania konwersacyjne na czacie"
+          ]
+        },
+        "allow_direct_step_skip": {
+          "title": "Zezwól na bezpośrednie pomijanie kroku („Pomiń”)"
+        },
+        "allow_test_step_skip": {
+          "title": "Zezwól na pomijanie kroku przez mini-test („Pomiń z testem”)"
+        },
+        "step_test_question_count": {
+          "title": "Liczba pytań w mini-teście kroku"
+        },
+        "step_test_pass_score": {
+          "title": "Próg zaliczenia mini-testu kroku (%)"
+        },
+        "evaluation_rules": {
+          "title": "Globalne zasady / kryteria oceny"
+        },
+        "default_advancement_mode": {
+          "title": "Domyślny tryb przejścia do kolejnego etapu",
+          "enumNames": [
+            "Z egzaminem (zaproponuj i oceń test po osiągnięciu gotowości)",
+            "Bezpośrednia ocena AI (automatyczny awans po spełnieniu celu)"
+          ]
+        },
+        "goal_trigger_mode": {
+          "title": "Wyzwalacz celu progresji",
+          "enumNames": [
+            "Gotowość AI + minimalna liczba tur/czas (zalecane)",
+            "Tylko ocena AI i kamienie milowe",
+            "Stała liczba tur w etapie",
+            "Stały czas w etapie (minuty)"
+          ]
+        },
+        "advancement_threshold": {
+          "title": "Próg gotowości AI (%)"
+        },
+        "require_all_milestones": {
+          "title": "Wymagaj ukończenia wszystkich kamieni milowych"
+        },
+        "goal_turns_in_stage": {
+          "title": "Docelowa liczba tur w etapie"
+        },
+        "goal_minutes_in_stage": {
+          "title": "Docelowy czas w etapie (minuty)"
+        },
+        "evaluation_cadence_turns": {
+          "title": "Oceniaj co N tur"
+        },
+        "history_turns_window": {
+          "title": "Okno ostatnich tur do oceny"
+        },
+        "allowed_question_types": {
+          "title": "Narzędziownik egzaminów — włączone formaty pytań"
+        },
+        "test_delivery_mode": {
+          "title": "Tryb wyświetlania egzaminu",
+          "enumNames": [
+            "Jeden interaktywny arkusz egzaminacyjny (zalecane)",
+            "Jedno pytanie na turę (wieloturowy)"
+          ]
+        },
+        "test_question_count": {
+          "title": "Liczba pytań w egzaminie etapu"
+        },
+        "test_pass_score": {
+          "title": "Próg zaliczenia egzaminu etapu (%)"
+        },
+        "allow_demotion": {
+          "title": "Zezwól na obniżenie poziomu (degradację)"
+        },
+        "demote_below_score": {
+          "title": "Obniż poziom poniżej wyniku (%)"
+        },
+        "allow_multi_stage_jump": {
+          "title": "Zezwól na przeskok kilku etapów przy wysokim wyniku"
+        },
+        "allow_on_demand_test": {
+          "title": "Zezwól użytkownikowi poprosić o egzamin wcześniej"
+        },
+        "propose_cooldown_turns": {
+          "title": "Tury przerwy po odmowie lub niezdanym teście"
+        },
+        "reset_progression": {
+          "title": "Zresetuj wszystkie stany progresji dla pipeline'u"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "plugin": {
+    "name": "Variables personalizadas",
+    "description": "Inyecta constantes clave: valor a nivel de pipeline en llm_context.system_variables."
+  },
+  "nodes": {
+    "custom_variables": {
+      "name": "Variables personalizadas",
+      "description": "Define constantes (ej. target_language: Spanish) accesibles vía {{ system_variables.<key> }} o {{ <key> }}.",
+      "ui_category": "Contexto",
+      "ports": {
+        "text_input": "Entrada",
+        "text_output": "Etiquetado"
+      },
+      "fields": {
+        "variables": {
+          "title": "Variables (clave: valor por línea)"
+        }
+      }
+    }
+  }
+}

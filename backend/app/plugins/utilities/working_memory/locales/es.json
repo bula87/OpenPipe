@@ -1,0 +1,50 @@
+{
+  "plugin": {
+    "name": "Memoria de trabajo",
+    "description": "Búfer bidireccional de memoria a corto plazo con resumen progresivo en segundo plano."
+  },
+  "nodes": {
+    "working_memory": {
+      "name": "Memoria de trabajo",
+      "description": "Conecta retrieval_input → retrieval_output antes del LLM para inyectar turnos recientes y resumen, y la respuesta del LLM a updater_input para guardar cada turno.",
+      "ui_category": "Memoria y RAG",
+      "ports": {
+        "retrieval_input": "Lectura (pre-LLM)",
+        "updater_input": "Escritura (post-LLM)",
+        "retrieval_output": "Con memoria"
+      },
+      "fields": {
+        "memory_scope": {
+          "title": "Ámbito de memoria",
+          "enumNames": [
+            "Aislado por sesión (por usuario/hilo — recomendado)",
+            "Global del pipeline (compartido entre todos)"
+          ]
+        },
+        "session_key": {
+          "title": "Clave de sesión explícita (opcional)"
+        },
+        "guaranteed_pairs": {
+          "title": "Pares recientes literales",
+          "description": "Número de pares recientes usuario/asistente que siempre se envían literalmente al LLM."
+        },
+        "summary_buffer_pairs": {
+          "title": "Resumir cada N pares sin resumir"
+        },
+        "summariser_provider_id": {
+          "title": "Proveedor LLM resumidor (opcional)",
+          "description": "LLM rápido usado en segundo plano para comprimir turnos antiguos en memory.working_summary."
+        },
+        "summariser_failover_provider_id": {
+          "title": "Proveedor de respaldo del resumidor (opcional)"
+        },
+        "summariser_prompt": {
+          "title": "Prompt del resumidor"
+        },
+        "clear_memory": {
+          "title": "Limpiar memoria de trabajo"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "plugin": {
+    "name": "Estado de sesión",
+    "description": "Estado JSON estructurado por usuario/sesión (ej. perfil del estudiante, tareas pendientes)."
+  },
+  "nodes": {
+    "session_state": {
+      "name": "Estado de sesión",
+      "description": "Conecta read_input → read_output antes del LLM para exponer {{ state.<key> }}, y la respuesta del LLM a update_input para actualizarlo automáticamente.",
+      "ui_category": "Contexto",
+      "ports": {
+        "read_input": "Lectura (pre-LLM)",
+        "update_input": "Actualizar (post-LLM)",
+        "read_output": "Con estado"
+      },
+      "fields": {
+        "default_state_json": {
+          "title": "Estado inicial por defecto (JSON)"
+        },
+        "updater_provider_id": {
+          "title": "Proveedor LLM actualizador de estado (opcional)",
+          "description": "LLM rápido usado en update_input para combinar nueva información en el JSON de estado."
+        },
+        "failover_provider_id": {
+          "title": "Proveedor LLM de respaldo (opcional)"
+        },
+        "update_instructions": {
+          "title": "Instrucciones de actualización de estado"
+        },
+        "reset_state": {
+          "title": "Reiniciar todos los estados de sesión del pipeline"
+        }
+      }
+    }
+  }
+}

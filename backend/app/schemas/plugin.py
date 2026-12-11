@@ -6,6 +6,26 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
+class FieldTranslation(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    placeholder: Optional[str] = None
+    enumNames: Optional[List[str]] = None
+
+
+class NodeTranslation(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    ui_category: Optional[str] = None
+    ports: Dict[str, str] = Field(default_factory=dict)
+    fields: Dict[str, FieldTranslation] = Field(default_factory=dict)
+
+
+class PluginTranslation(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+
+
 class LlmContextContribution(BaseModel):
     namespace: str
     tag: str
@@ -33,6 +53,7 @@ class NodeManifest(BaseModel):
     io_inputs: List[IOPortDecl] = Field(default_factory=list)
     io_outputs: List[IOPortDecl] = Field(default_factory=list)
     provides_llm_context_vars: List[LlmContextContribution] = Field(default_factory=list)
+    i18n: Dict[str, NodeTranslation] = Field(default_factory=dict)
 
 
 class PluginManifest(BaseModel):
@@ -45,6 +66,7 @@ class PluginManifest(BaseModel):
     provided_nodes: List[NodeManifest] = Field(default_factory=list)
     capability: Optional[str] = None
     capability_node_blueprint: Optional[NodeManifest] = None
+    i18n: Dict[str, PluginTranslation] = Field(default_factory=dict)
 
 
 class ManifestsResponse(BaseModel):

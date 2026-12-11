@@ -1,0 +1,25 @@
+{
+  "plugin": {
+    "name": "Embeddingi kompatybilne z OpenAI",
+    "description": "Generuje wektory embeddingów przez dowolny endpoint /v1/embeddings (OpenAI, Ollama, NVIDIA NIM, vLLM)."
+  },
+  "nodes": {
+    "universal_embedding": {
+      "name": "Generator embeddingów",
+      "description": "Zamienia tekst na wektor za pomocą głównego (i opcjonalnie zapasowego) dostawcy embeddingów.",
+      "ui_category": "Modele AI",
+      "ports": {
+        "text_input": "Tekst",
+        "json_output": "Embedding"
+      },
+      "fields": {
+        "provider_instance_id": {
+          "title": "Główny dostawca embeddingów"
+        },
+        "failover_provider_id": {
+          "title": "Zapasowy dostawca embeddingów (opcjonalnie)"
+        }
+      }
+    }
+  }
+}

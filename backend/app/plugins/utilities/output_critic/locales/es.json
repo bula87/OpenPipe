@@ -1,0 +1,31 @@
+{
+  "plugin": {
+    "name": "Crítico / refinador de salida",
+    "description": "Evalúa una respuesta borrador del LLM según una rúbrica y la aprueba o la reescribe."
+  },
+  "nodes": {
+    "output_critic": {
+      "name": "Crítico / refinador de salida",
+      "description": "Colócalo entre el Procesador LLM y la Salida OpenAI API para validar reglas de estilo o política.",
+      "ui_category": "Seguridad y calidad",
+      "ports": {
+        "text_input": "Borrador",
+        "text_output": "Respuesta verificada"
+      },
+      "fields": {
+        "critic_provider_id": {
+          "title": "Proveedor LLM crítico"
+        },
+        "failover_provider_id": {
+          "title": "Proveedor LLM de respaldo (opcional)"
+        },
+        "rubric_prompt": {
+          "title": "Rúbrica de revisión e instrucciones"
+        },
+        "temperature": {
+          "title": "Temperatura"
+        }
+      }
+    }
+  }
+}

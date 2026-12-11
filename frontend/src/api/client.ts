@@ -43,6 +43,26 @@ export interface IOPortDecl {
   required: boolean;
 }
 
+export interface FieldTranslation {
+  title?: string | null;
+  description?: string | null;
+  placeholder?: string | null;
+  enumNames?: string[] | null;
+}
+
+export interface NodeTranslation {
+  name?: string | null;
+  description?: string | null;
+  ui_category?: string | null;
+  ports?: Record<string, string>;
+  fields?: Record<string, FieldTranslation>;
+}
+
+export interface PluginTranslation {
+  name?: string | null;
+  description?: string | null;
+}
+
 export interface NodeManifest {
   node_type_id: string;
   name: string;
@@ -55,6 +75,7 @@ export interface NodeManifest {
   config_schema: Record<string, any>;
   io_inputs: IOPortDecl[];
   io_outputs: IOPortDecl[];
+  i18n?: Record<string, NodeTranslation>;
 }
 
 export interface PluginManifest {
@@ -67,6 +88,7 @@ export interface PluginManifest {
   provided_nodes: NodeManifest[];
   capability?: string | null;
   capability_node_blueprint?: NodeManifest | null;
+  i18n?: Record<string, PluginTranslation>;
 }
 
 export interface CatalogChip {

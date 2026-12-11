@@ -39,11 +39,19 @@ import { UniversalNode } from './dag/UniversalNode';
 import { DeletableEdge } from './dag/DeletableEdge';
 import { checkPortCompatibility } from './dag/compatibility';
 import { alertDialog } from '../../store/useDialogStore';
+import { useI18n } from '../../i18n';
+import {
+  getLocalizedFieldTranslations,
+  getLocalizedNodeCategory,
+  getLocalizedNodeDescription,
+  getLocalizedNodeName,
+} from '../../i18n/pluginI18n';
 
 const nodeTypes = { custom_node: UniversalNode };
 const edgeTypes = { default: DeletableEdge };
 
 function DagEditorInner() {
+  const { locale, t } = useI18n();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
 
@@ -230,12 +238,12 @@ function DagEditorInner() {
   const groupedPalette = useMemo(() => {
     const groups: Record<string, NodeManifest[]> = {};
     for (const n of manifestNodes) {
-      const cat = n.ui_category || 'Utilities';
+      const cat = getLocalizedNodeCategory(n, locale);
       if (!groups[cat]) groups[cat] = [];
       groups[cat].push(n);
     }
     return groups;
-  }, [manifestNodes]);
+  }, [manifestNodes, locale]);
 
   const primarySlug = pipeline?.exposed_models?.[0] || 'my-model';
   const errCount = validation?.errors?.length || 0;
@@ -253,7 +261,7 @@ function DagEditorInner() {
               className="w-full text-left px-3 py-2.5 rounded-lg border border-slate-800 bg-slate-900 hover:border-indigo-500/50 hover:bg-slate-800/80 transition-colors flex items-center justify-between gap-2"
             >
               <div className="min-w-0">
-                <div className="text-xs font-medium text-slate-200 truncate">{m.name}</div>
+                <div className="text-xs font-medium text-slate-200 truncate">{getLocalizedNodeName(m, locale)}</div>
                 <div className="text-[10px] text-slate-500 truncate">{m.node_type_id}</div>
               </div>
               <Plus className="w-4 h-4 text-slate-500 shrink-0" />
@@ -272,7 +280,7 @@ function DagEditorInner() {
           <button
             onClick={() => navigate('/pipelines')}
             className="p-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-slate-100 shrink-0"
-            title="Back to Pipelines"
+            title={t('dag.backTitle')}
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
@@ -290,15 +298,15 @@ function DagEditorInner() {
               setPaletteOpen((o) => !o);
             }}
             className="lg:hidden flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-100"
-            title="Add Node"
+            title={t('dag.addNode')}
           >
             <Layers className="w-3.5 h-3.5 text-indigo-400" />
-            <span className="hidden xs:inline">Nodes</span>
+            <span className="hidden xs:inline">{t('dag.nodes')}</span>
           </button>
 
           <button
             onClick={() => setValPanelOpen((o) => !o)}
-            title="Validation status"
+            title={t('dag.validationReport')}
             className={`flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-medium border ${
               errCount > 0
                 ? 'border-rose-500/40 bg-rose-500/10 text-rose-300'
@@ -315,26 +323,30 @@ function DagEditorInner() {
               <CheckCircle2 className="w-3.5 h-3.5" />
             )}
             <span className="hidden sm:inline">
-              {errCount > 0 ? `${errCount} Error(s)` : warnCount > 0 ? `${warnCount} Warn` : 'Valid'}
+              {errCount > 0
+                ? t('dag.errorsCount', { count: errCount })
+                : warnCount > 0
+                  ? t('dag.warningsCount', { count: warnCount })
+                  : t('dag.valid')}
             </span>
           </button>
 
           <button
             onClick={() => setSnippetOpen(true)}
-            title="API Snippet"
+            title={t('dag.snippet')}
             className="flex items-center gap-1.5 p-1.5 sm:px-3 sm:py-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs text-slate-200"
           >
             <Code2 className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">API Snippet</span>
+            <span className="hidden md:inline">{t('dag.snippet')}</span>
           </button>
 
           <button
             onClick={() => navigate(`/playground?model=${encodeURIComponent(primarySlug)}`)}
-            title="Open in Playground"
+            title={t('nav.chat')}
             className="flex items-center gap-1.5 p-1.5 sm:px-3 sm:py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs font-medium text-emerald-300"
           >
             <Play className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Playground</span>
+            <span className="hidden md:inline">{t('nav.chat')}</span>
           </button>
 
           <button
@@ -345,7 +357,7 @@ function DagEditorInner() {
                 : 'border-slate-700 bg-slate-800 text-slate-300'
             }`}
           >
-            {pipeline?.is_enabled ? 'On' : 'Off'}
+            {pipeline?.is_enabled ? t('common.enabled') : t('common.disabled')}
           </button>
 
           <button
@@ -354,7 +366,7 @@ function DagEditorInner() {
             className="flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-medium text-white"
           >
             <Save className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{saving ? 'Saving…' : dirty ? 'Save*' : 'Saved'}</span>
+            <span className="hidden sm:inline">{saving ? t('dag.saving') : dirty ? `${t('dag.save')}*` : t('common.saved')}</span>
           </button>
         </div>
       </header>
@@ -363,7 +375,7 @@ function DagEditorInner() {
         {/* Desktop Left Node Palette */}
         <aside className="hidden lg:block w-60 shrink-0 border-r border-slate-800 bg-slate-900/60 overflow-y-auto p-3 space-y-4">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            Add Node (Click)
+            {t('dag.addNode')}
           </div>
           {paletteContent}
         </aside>
@@ -374,7 +386,7 @@ function DagEditorInner() {
             <div className="fixed inset-0 bg-black/60" onClick={() => setPaletteOpen(false)} />
             <aside className="relative z-10 w-72 max-w-[85vw] h-full bg-slate-900 border-r border-slate-700 p-4 overflow-y-auto safe-pb shadow-2xl">
               <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-800">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">Add Node</span>
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">{t('dag.addNode')}</span>
                 <button onClick={() => setPaletteOpen(false)} className="p-1 rounded hover:bg-slate-800 text-slate-400">
                   <X className="w-4 h-4" />
                 </button>
@@ -415,13 +427,13 @@ function DagEditorInner() {
           {valPanelOpen && validation && (
             <div className="absolute top-3 left-2 right-2 sm:left-auto sm:right-3 z-20 sm:w-80 max-h-72 overflow-y-auto rounded-xl border border-slate-700 bg-slate-900/95 p-3 shadow-2xl space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold">Validation Report</span>
+                <span className="text-xs font-semibold">{t('dag.validationReport')}</span>
                 <button onClick={() => setValPanelOpen(false)} className="text-slate-400 hover:text-slate-100">
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
               {validation.errors.length === 0 && validation.warnings.length === 0 && (
-                <p className="text-xs text-emerald-400">All nodes and connections look good!</p>
+                <p className="text-xs text-emerald-400">{t('dag.allGood')}</p>
               )}
               {validation.errors.map((e, i) => (
                 <div
@@ -462,8 +474,12 @@ function DagEditorInner() {
               <div className="lg:hidden w-10 h-1 rounded-full bg-slate-700 mx-auto -mt-1 mb-1" />
               <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-slate-100">{selectedManifest.name}</h3>
-                  <p className="text-[11px] text-slate-400 mt-0.5">{selectedManifest.description}</p>
+                  <h3 className="text-sm font-semibold text-slate-100">
+                    {getLocalizedNodeName(selectedManifest, locale)}
+                  </h3>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    {getLocalizedNodeDescription(selectedManifest, locale)}
+                  </p>
                 </div>
                 <button onClick={() => setSelectedNodeId(null)} className="p-1.5 rounded hover:bg-slate-800 text-slate-400">
                   <X className="w-4 h-4" />
@@ -476,6 +492,7 @@ function DagEditorInner() {
                 providers={providers}
                 knowledgeBases={kbs}
                 widgetContext={{ pipeline_id: id, node_id: selectedNode.id }}
+                fieldTranslations={getLocalizedFieldTranslations(selectedManifest, locale)}
               />
             </aside>
           </>

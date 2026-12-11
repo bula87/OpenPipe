@@ -1,0 +1,31 @@
+{
+  "plugin": {
+    "name": "Przepisywacz zapytań",
+    "description": "Zamienia pytania kontekstowe w samodzielne zapytania RAG/LTM bez zmiany oryginalnej wiadomości użytkownika."
+  },
+  "nodes": {
+    "query_rewriter": {
+      "name": "Przepisywacz zapytań",
+      "description": "Umieść przed Wyszukiwaniem w bazie wiedzy / Pamięcią długoterminową. Tworzy context['retrieval_query'].",
+      "ui_category": "Pamięć i RAG",
+      "ports": {
+        "text_input": "Wejście",
+        "text_output": "Z zapytaniem"
+      },
+      "fields": {
+        "rewriter_provider_id": {
+          "title": "Dostawca LLM przepisywacza"
+        },
+        "failover_provider_id": {
+          "title": "Zapasowy dostawca LLM (opcjonalnie)"
+        },
+        "max_history_turns": {
+          "title": "Liczba ostatnich tur do uwzględnienia"
+        },
+        "system_prompt": {
+          "title": "Prompt przepisywacza"
+        }
+      }
+    }
+  }
+}
