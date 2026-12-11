@@ -31,9 +31,11 @@ const RunsPage = lazy(() =>
 
 const PageLoader: React.FC = () => (
   <div className="flex-1 h-full min-h-[240px] flex items-center justify-center bg-[#F7F5F0]">
-    <div className="w-9 h-9 rounded-2xl bg-[#21201E] flex items-center justify-center text-xs font-bold text-[#F7945E] animate-pulse shadow-card">
-      OP
-    </div>
+    <img
+      src="/icon.svg?v=2"
+      alt="OpenPipe"
+      className="w-9 h-9 rounded-2xl animate-pulse shadow-card"
+    />
   </div>
 );
 
@@ -69,9 +71,11 @@ export default function App() {
   if (authStatus === null) {
     return (
       <div className="min-h-[100dvh] w-screen bg-[#F7F5F0] flex items-center justify-center">
-        <div className="w-10 h-10 rounded-2xl bg-[#21201E] flex items-center justify-center text-sm font-bold text-[#F7945E] animate-pulse">
-          OP
-        </div>
+        <img
+          src="/icon.svg?v=2"
+          alt="OpenPipe"
+          className="w-10 h-10 rounded-2xl animate-pulse shadow-card"
+        />
       </div>
     );
   }

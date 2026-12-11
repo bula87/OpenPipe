@@ -6,7 +6,9 @@ import {
   ChevronDown,
   ChevronUp,
   Cpu,
+  Download,
   KeyRound,
+  Lock,
   LogOut,
   MessageSquare,
   PanelLeftClose,
@@ -15,6 +17,8 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { LanguageSwitcher } from './LanguageSwitcher';
+import { ChangePasswordModal } from './ChangePasswordModal';
+import { usePwaInstall } from '../hooks/usePwaInstall';
 import { useI18n, type TranslationKey } from '../i18n';
 
 const NAV: { to: string; labelKey: TranslationKey; shortLabelKey: TranslationKey; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -30,6 +34,7 @@ const DESKTOP_NAV_STORAGE_KEY = 'openpipe_desktop_nav_open';
 
 export const Layout: React.FC = () => {
   const { t } = useI18n();
+  const { canInstall, install } = usePwaInstall();
   const location = useLocation();
   const isMobileImmersiveChat =
     location.pathname.startsWith('/playground') && new URLSearchParams(location.search).has('session');
@@ -46,6 +51,7 @@ export const Layout: React.FC = () => {
   // Mobile immersive chat revealed menu states (revealed via edge swipe or edge handle)
   const [mobileTopOpen, setMobileTopOpen] = useState(false);
   const [mobileBottomOpen, setMobileBottomOpen] = useState(false);
+  const [pwdModalOpen, setPwdModalOpen] = useState(false);
 
   const gestureRef = useRef<{
     active: boolean;
@@ -160,9 +166,11 @@ export const Layout: React.FC = () => {
         <aside className="hidden md:flex w-60 shrink-0 border-r border-[#EAE4DA] bg-[#F2EFE8] flex-col">
           <div className="px-4 py-5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-2xl bg-[#21201E] flex items-center justify-center font-bold text-[#F7945E] shadow-soft text-sm tracking-tight shrink-0">
-                OP
-              </div>
+              <img
+                src="/icon.svg?v=2"
+                alt="OpenPipe"
+                className="w-9 h-9 rounded-2xl shadow-soft shrink-0"
+              />
               <div className="min-w-0">
                 <div className="text-sm font-bold tracking-tight text-[#1E1D1B] truncate">OpenPipe</div>
                 <div className="text-[11px] text-[#7A746B] truncate">Pipeline Studio</div>
@@ -209,6 +217,16 @@ export const Layout: React.FC = () => {
           </nav>
 
           <div className="p-4 space-y-2.5">
+            {canInstall && (
+              <button
+                type="button"
+                onClick={install}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-2xl bg-[#21201E] hover:bg-[#32302D] text-[#F7945E] text-xs font-semibold shadow-card transition-colors cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{t('nav.installApp')}</span>
+              </button>
+            )}
             <LanguageSwitcher />
             <div className="rounded-2xl bg-white border border-[#EAE4DA] px-3.5 py-2.5 flex items-center justify-between text-[11px] shadow-card">
               <span className="text-[#7A746B] font-medium">{t('nav.gatewayPrefix')}</span>
@@ -216,14 +234,27 @@ export const Layout: React.FC = () => {
                 /v1
               </code>
             </div>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#EAE4DA] bg-white hover:bg-[#FFF4ED] hover:border-[#F7945E] text-xs font-medium text-[#6E6A63] hover:text-[#1E1D1B] transition-colors"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>{t('nav.signOut')}</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPwdModalOpen(true)}
+                title={t('auth.changePassword')}
+                aria-label={t('auth.changePassword')}
+                className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[#EAE4DA] bg-white hover:bg-[#FFF4ED] hover:border-[#F7945E] text-xs font-medium text-[#6E6A63] hover:text-[#1E1D1B] transition-colors cursor-pointer"
+              >
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{t('auth.changePassword')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                title={t('nav.signOut')}
+                aria-label={t('nav.signOut')}
+                className="p-1.5 px-2.5 rounded-xl border border-[#EAE4DA] bg-white hover:bg-[#FFF4ED] hover:border-[#F7945E] text-xs font-medium text-[#6E6A63] hover:text-[#E57A42] transition-colors shrink-0 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </aside>
       )}
@@ -262,10 +293,19 @@ export const Layout: React.FC = () => {
           </nav>
           <button
             type="button"
+            onClick={() => setPwdModalOpen(true)}
+            title={t('auth.changePassword')}
+            aria-label={t('auth.changePassword')}
+            className="w-9 h-9 rounded-2xl border border-[#EAE4DA] bg-white hover:bg-[#FFF4ED] hover:border-[#F7945E] text-[#6E6A63] hover:text-[#E57A42] flex items-center justify-center transition-colors mt-2 cursor-pointer"
+          >
+            <Lock className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
             onClick={handleSignOut}
             title={t('nav.signOut')}
             aria-label={t('nav.signOut')}
-            className="w-9 h-9 rounded-2xl border border-[#EAE4DA] bg-white hover:bg-[#FFF4ED] hover:border-[#F7945E] text-[#6E6A63] hover:text-[#E57A42] flex items-center justify-center transition-colors mt-2"
+            className="w-9 h-9 rounded-2xl border border-[#EAE4DA] bg-white hover:bg-[#FFF4ED] hover:border-[#F7945E] text-[#6E6A63] hover:text-[#E57A42] flex items-center justify-center transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
           </button>
@@ -276,16 +316,39 @@ export const Layout: React.FC = () => {
       {!isMobileImmersiveChat && (
         <header className="md:hidden shrink-0 h-13 px-4 py-2.5 bg-[#F7F5F0] border-b border-[#EAE4DA] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-[#21201E] flex items-center justify-center text-xs font-bold text-[#F7945E] shadow-sm">
-              OP
-            </div>
+            <img
+              src="/icon.svg?v=2"
+              alt="OpenPipe"
+              className="w-8 h-8 rounded-xl shadow-sm shrink-0"
+            />
             <span className="text-sm font-bold tracking-tight text-[#1E1D1B]">OpenPipe</span>
           </div>
           <div className="flex items-center gap-2">
+            {canInstall && (
+              <button
+                type="button"
+                onClick={install}
+                title={t('nav.installApp')}
+                aria-label={t('nav.installApp')}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#21201E] text-[#F7945E] text-[11px] font-bold shadow-card"
+              >
+                <Download className="w-3 h-3" />
+                <span>{t('nav.installApp')}</span>
+              </button>
+            )}
             <LanguageSwitcher compact />
             <code className="text-[11px] text-[#E57A42] bg-white border border-[#EAE4DA] px-2.5 py-1 rounded-full font-semibold shadow-card">
               /v1
             </code>
+            <button
+              type="button"
+              onClick={() => setPwdModalOpen(true)}
+              title={t('auth.changePassword')}
+              aria-label={t('auth.changePassword')}
+              className="w-8 h-8 rounded-xl border border-[#EAE4DA] bg-white text-[#6E6A63] hover:text-[#E57A42] flex items-center justify-center shadow-card"
+            >
+              <Lock className="w-3.5 h-3.5" />
+            </button>
             <button
               type="button"
               onClick={handleSignOut}
@@ -327,9 +390,11 @@ export const Layout: React.FC = () => {
       {isMobileImmersiveChat && mobileTopOpen && (
         <header className="md:hidden fixed inset-x-0 top-0 z-40 px-4 py-2.5 bg-[#F7F5F0]/98 backdrop-blur-md border-b border-[#EAE4DA] shadow-soft flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-[#21201E] flex items-center justify-center text-xs font-bold text-[#F7945E] shadow-sm">
-              OP
-            </div>
+            <img
+              src="/icon.svg?v=2"
+              alt="OpenPipe"
+              className="w-8 h-8 rounded-xl shadow-sm shrink-0"
+            />
             <span className="text-sm font-bold tracking-tight text-[#1E1D1B]">OpenPipe</span>
           </div>
           <div className="flex items-center gap-2">
@@ -430,6 +495,8 @@ export const Layout: React.FC = () => {
           </div>
         </nav>
       )}
+
+      <ChangePasswordModal open={pwdModalOpen} onClose={() => setPwdModalOpen(false)} />
     </div>
   );
 };

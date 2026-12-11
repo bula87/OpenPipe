@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <clipPath id="squircle">
+      <rect width="512" height="512" rx="128"/>
+    </clipPath>
+    <clipPath id="rim-clip">
+      <rect x="97" y="154" width="318" height="108" rx="23"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#squircle)">
+    <rect width="512" height="512" fill="#21201E"/>
+    <!-- Pipe body -->
+    <rect x="141" y="276" width="230" height="256" fill="#F7945E"/>
+    <rect x="171" y="294" width="23" height="226" rx="11.5" fill="#FFC6A2"/>
+    <rect x="339" y="276" width="32" height="256" fill="#D66F38"/>
+    <!-- Pipe rim -->
+    <g clip-path="url(#rim-clip)">
+      <rect x="97" y="154" width="318" height="108" fill="#F7945E"/>
+      <rect x="138" y="178" width="32" height="60" rx="16" fill="#FFC6A2"/>
+      <rect x="370" y="154" width="45" height="108" fill="#D66F38"/>
+    </g>
+  </g>
+</svg>

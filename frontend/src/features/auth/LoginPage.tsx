@@ -59,9 +59,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ configured, onAuthenticate
 
       <div className="w-full max-w-md bg-white border border-[#EAE4DA] rounded-3xl shadow-soft p-7 sm:p-8 space-y-6">
         <div className="flex flex-col items-center text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-[#21201E] flex items-center justify-center text-base font-bold text-[#F7945E] shadow-card">
-            OP
-          </div>
+          <img
+            src="/icon.svg?v=2"
+            alt="OpenPipe"
+            className="w-12 h-12 rounded-2xl shadow-card"
+          />
           <div>
             <h1 className="text-xl font-bold tracking-tight text-[#1E1D1B]">
               {configured ? t('auth.studioTitle') : t('auth.setupTitle')}

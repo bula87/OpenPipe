@@ -187,10 +187,29 @@ async def change_admin_password(
     response: Response,
     db: AsyncSession = Depends(get_async_db),
 ):
+    ip = get_client_ip(request)
+    allowed, retry_after = rate_limiter.check("auth_change_password", ip, settings.rate_limit_auth_per_min, 60)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many password change attempts. Please wait a minute and try again.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     if settings.openpipe_admin_password:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Admin password is managed by the OPENPIPE_ADMIN_PASSWORD environment variable.",
+        )
+    if not body.new_password.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password cannot be blank or whitespace only.",
+        )
+    if constant_time_equals(body.current_password, body.new_password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must be different from your current password.",
         )
     row = (
         await db.execute(select(GatewaySetting).where(GatewaySetting.key == _ADMIN_HASH_KEY))
