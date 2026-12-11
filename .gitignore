@@ -44,3 +44,7 @@ Thumbs.db
 *.swp
 *.swo
 *.log
+# Exported Docker image archives
+*.tar
+*.tar.gz
+*.tgz

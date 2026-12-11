@@ -57,3 +57,87 @@ Changing the admin password in the UI revokes all other admin sessions.
 - There is no per-key token/cost quota; use `RATE_LIMIT_CHAT_PER_MIN` and provider-side spend limits.
 - Admin sessions are stateless cookies (24h); "logout" clears the browser cookie but a copied cookie stays valid until expiry or the next password change.
 - `react-router` 6.x has advisories (open-redirect / SSR / ReDoS); OpenPipe is a client-only SPA that never passes untrusted input to `redirect()`/`navigate()`, so exposure is minimal. Plan an upgrade to v7.
+
+## 7. Deploying on a NAS (UGreen, Synology, TrueNAS) + Cloudflare Tunnel
+
+### Option A: Pull pre-built GHCR images (recommended)
+Every push to `main` publishes multi-arch (`linux/amd64`, `linux/arm64`) images to GitHub Container Registry:
+- `ghcr.io/bula87/openpipe-backend:latest`
+- `ghcr.io/bula87/openpipe-frontend:latest`
+
+If your NAS Docker UI does not support `.env` files (e.g., UGreen UGOS Pro), paste the Compose configuration below directly into **Docker → Projects** with your secrets inline:
+
+```yaml
+services:
+  backend:
+    image: ghcr.io/bula87/openpipe-backend:latest
+    container_name: openpipe-backend
+    expose:
+      - "8000"
+    environment:
+      - OPENPIPE_DATA_DIR=/app/data
+      - DATABASE_URL=sqlite:////app/data/openpipe.db
+      - DEBUG=false
+      - ALLOW_OPEN_API_WITHOUT_KEYS=false
+      - OPENPIPE_ALLOW_PRIVATE_URLS=false
+      - RATE_LIMIT_CHAT_PER_MIN=60
+      - RATE_LIMIT_MODELS_PER_MIN=120
+      - OPENPIPE_ADMIN_PASSWORD=REPLACE_WITH_STRONG_PASSWORD_10_PLUS_CHARS
+      - OPENPIPE_SECRET_KEY=REPLACE_WITH_RANDOM_SECRET
+      - OPENPIPE_ENCRYPTION_KEY=REPLACE_WITH_FERNET_KEY
+    volumes:
+      - openpipe_data:/app/data
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    image: ghcr.io/bula87/openpipe-frontend:latest
+    container_name: openpipe-frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - NET_BIND_SERVICE
+      - DAC_OVERRIDE
+
+volumes:
+  openpipe_data:
+```
+
+### Option B: Offline build & `.tar` import
+Build locally and export both images to a single archive (`.tar` files are git-ignored so they will never be committed by mistake):
+
+```bash
+docker compose build
+docker save -o openpipe-images.tar openpipe-backend:latest openpipe-frontend:latest
+```
+
+Import `openpipe-images.tar` in your NAS Docker UI, and change the `image:` lines above to `openpipe-backend:latest` and `openpipe-frontend:latest`.
+
+### Exposing via Cloudflare Tunnel (`cloudflared`)
+1. Point your Cloudflare Tunnel public hostname (e.g. `openpipe.example.com`) to `http://<NAS-IP>:5173` (or `http://frontend:80` if `cloudflared` shares the Docker network).
+2. **Real client IPs**: In `frontend/nginx.conf`, uncomment the `set_real_ip_from` block and set `real_ip_header CF-Connecting-IP;` so per-IP rate limits apply to each visitor rather than the `cloudflared` container.
+3. **HTTPS & cookies**: Cloudflare sets `X-Forwarded-Proto: https`, which OpenPipe's Nginx preserves so Admin cookies automatically get `Secure` and HSTS is enabled.
+4. **Do not put Cloudflare Access in front of `/v1/*`** — external OpenAI SDK/app clients authenticate directly with Bearer API keys.

@@ -5,3 +5,6 @@ __pycache__
 data
 tests
 .env
+*.tar
+*.tar.gz
+*.tgz

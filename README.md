@@ -109,7 +109,9 @@ Before exposing OpenPipe to the public internet:
    ```
 4. **Local Ollama / vLLM**: By default SSRF protection blocks private/loopback URLs. If you intentionally connect to a local Ollama/vLLM server, set `OPENPIPE_ALLOW_PRIVATE_URLS=true` in `.env` and uncomment `extra_hosts` in [docker-compose.yml](docker-compose.yml).
 
-See [SECURITY.md](SECURITY.md) for the security architecture and [docs/deployment.md](docs/deployment.md) for TLS, reverse-proxy, and limitations.
+Pre-built multi-arch Docker images (`ghcr.io/bula87/openpipe-backend:latest` and `ghcr.io/bula87/openpipe-frontend:latest`) are published automatically via GitHub Actions.
+
+See [SECURITY.md](SECURITY.md) for the security architecture and [docs/deployment.md](docs/deployment.md) for NAS / Docker UI, Cloudflare Tunnel, TLS, and reverse-proxy setup.
 
 ---
 
