@@ -28,7 +28,7 @@ from app.models.api_key import ApiKey, GatewaySetting
 from app.models.chat_session import ChatMessage, ChatSession
 from app.routers.api_keys import load_gateway_rate_limits
 
-from .plugin import OpenAIApiPlugin
+from .plugin import OpenAIApiPlugin, RequestBridge
 
 logger = logging.getLogger(__name__)
 
@@ -37,12 +37,19 @@ router = APIRouter(prefix="/v1", tags=["openai-compatible-api"])
 # Track background pipeline tasks so post-egress memory/state updaters aren't GC'd
 _active_pipeline_tasks: set[asyncio.Task] = set()
 
-# Track chat sessions currently executing a background turn (so reconnecting clients see "Thinking…")
-_generating_sessions: Dict[str, int] = {}
+# Track active generating bridges per chat session so reconnecting clients see live partial output
+_active_session_bridges: Dict[str, List[RequestBridge]] = {}
 
 
 def is_session_generating(session_id: str) -> bool:
-    return _generating_sessions.get(session_id, 0) > 0
+    return bool(_active_session_bridges.get(session_id))
+
+
+def get_session_generating_content(session_id: str) -> str:
+    bridges = _active_session_bridges.get(session_id)
+    if not bridges:
+        return ""
+    return "".join(bridges[-1].collected_parts)
 
 
 def _extract_last_user_text(messages: List[Dict[str, Any]]) -> str:
@@ -437,11 +444,12 @@ async def execute_chat_completions(
     # Server-side Studio Chat persistence: save the user message BEFORE running the pipeline
     # so disconnecting / closing a mobile browser mid-response NEVER loses the turn!
     persisted_session_id: Optional[str] = None
+    target_session_id = (x_session_id or caller_user or "").strip()
     raw_user_text = _extract_last_user_text(messages)
     display_user_text = str(body.get("openpipe_display_user_content") or "").strip() or raw_user_text
-    if persist_chat_session and x_session_id and display_user_text.strip():
+    if persist_chat_session and target_session_id and display_user_text.strip():
         sess_row = (
-            await db.execute(select(ChatSession).where(ChatSession.id == x_session_id))
+            await db.execute(select(ChatSession).where(ChatSession.id == target_session_id))
         ).scalar_one_or_none()
         if sess_row is not None:
             now_user = datetime.now(timezone.utc)
@@ -461,7 +469,14 @@ async def execute_chat_completions(
             sess_row.updated_at = now_user
             await db.commit()
             persisted_session_id = sess_row.id
-            _generating_sessions[persisted_session_id] = _generating_sessions.get(persisted_session_id, 0) + 1
+            _active_session_bridges.setdefault(persisted_session_id, []).append(bridge)
+            logger.info("Persisted user chat turn for session=%s run=%s", persisted_session_id, request_id)
+        else:
+            logger.warning(
+                "persist_chat_session=True but ChatSession id=%s not found (run=%s)",
+                target_session_id,
+                request_id,
+            )
 
     engine = PipelineEngine(
         route.pipeline.dag_json,
@@ -471,9 +486,13 @@ async def execute_chat_completions(
         trace=trace,
     )
 
+    assistant_persisted = False
+
     async def _persist_assistant_reply() -> None:
-        if not persisted_session_id:
+        nonlocal assistant_persisted
+        if not persisted_session_id or assistant_persisted:
             return
+        assistant_persisted = True
         try:
             assistant_text = "".join(bridge.collected_parts)
             if not assistant_text and bridge.error_message:
@@ -528,14 +547,28 @@ async def execute_chat_completions(
                 sess_row.last_message_preview = " ".join(preview_src.split())[:140]
                 sess_row.updated_at = now_asst
                 await save_db.commit()
+                logger.info(
+                    "Persisted assistant chat reply for session=%s run=%s (%d chars)",
+                    persisted_session_id,
+                    request_id,
+                    len(assistant_text),
+                )
         except Exception as exc:
             logger.error("Failed to persist background assistant reply for session %s: %s", persisted_session_id, exc)
         finally:
-            remaining = _generating_sessions.get(persisted_session_id, 1) - 1
-            if remaining <= 0:
-                _generating_sessions.pop(persisted_session_id, None)
-            else:
-                _generating_sessions[persisted_session_id] = remaining
+            active_list = _active_session_bridges.get(persisted_session_id)
+            if active_list:
+                try:
+                    active_list.remove(bridge)
+                except ValueError:
+                    pass
+                if not active_list:
+                    _active_session_bridges.pop(persisted_session_id, None)
+
+    # Persist the assistant reply IMMEDIATELY when openai_api_egress finishes streaming
+    # (before emitting SSE [DONE] and without waiting 10-25s for post-LLM memory/progression updaters!)
+    if persisted_session_id:
+        bridge.on_before_finish = _persist_assistant_reply
 
     async def _run_pipeline():
         try:

@@ -46,6 +46,7 @@ export const PlaygroundPage: React.FC = () => {
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [serverGenerating, setServerGenerating] = useState(false);
+  const [serverGeneratingContent, setServerGeneratingContent] = useState('');
   const [sendingLabel, setSendingLabel] = useState('Thinking…');
 
   const [trace, setTrace] = useState<RunTrace | null>(null);
@@ -168,7 +169,8 @@ export const PlaygroundPage: React.FC = () => {
         const res = await api.get<ChatSessionDetail>(`/api/v1/chat-sessions/${sid}`);
         const detail = res.data;
         const msgList = detail.messages || [];
-        const sig = `${detail.id}:${msgList.length}:${detail.updated_at || ''}:${detail.progression_stage || ''}:${detail.progression_readiness ?? ''}:${detail.progression_phase || ''}:${detail.is_generating ? 1 : 0}`;
+        const genContent = detail.generating_content || '';
+        const sig = `${detail.id}:${msgList.length}:${detail.updated_at || ''}:${detail.progression_stage || ''}:${detail.progression_readiness ?? ''}:${detail.progression_phase || ''}:${detail.is_generating ? 1 : 0}:${genContent.length}`;
 
         if (silent && sig === lastSyncedSignatureRef.current) {
           return;
@@ -176,6 +178,7 @@ export const PlaygroundPage: React.FC = () => {
         lastSyncedSignatureRef.current = sig;
 
         setServerGenerating(Boolean(detail.is_generating));
+        setServerGeneratingContent(detail.is_generating ? genContent : '');
         setActiveSessionId(detail.id);
         syncUrlSession(detail.id);
         setMessages(
@@ -274,6 +277,7 @@ export const PlaygroundPage: React.FC = () => {
     if (prev && !urlSessionParam) {
       setActiveSessionId(null);
       setServerGenerating(false);
+      setServerGeneratingContent('');
       setMessages([]);
       setTrace(null);
       setSessionState(null);
@@ -293,7 +297,7 @@ export const PlaygroundPage: React.FC = () => {
     };
     window.addEventListener('focus', syncNow);
     document.addEventListener('visibilitychange', syncNow);
-    const interval = window.setInterval(syncNow, serverGenerating ? 2000 : 8000);
+    const interval = window.setInterval(syncNow, serverGenerating ? 1500 : 8000);
     return () => {
       window.removeEventListener('focus', syncNow);
       document.removeEventListener('visibilitychange', syncNow);
@@ -862,10 +866,14 @@ export const PlaygroundPage: React.FC = () => {
               {!sending && serverGenerating && (
                 <div className="flex justify-start">
                   <div className="max-w-[92%] sm:max-w-[82%] rounded-3xl rounded-bl-lg px-4 py-3 text-sm bg-white border border-[#EAE4DA] text-[#1E1D1B] shadow-card">
-                    <span className="inline-flex items-center gap-2 text-xs font-medium text-[#7A746B]">
-                      <span className="w-2 h-2 rounded-full bg-[#F7945E] animate-pulse" />
-                      {sendingLabel}
-                    </span>
+                    {serverGeneratingContent ? (
+                      <MarkdownContent content={serverGeneratingContent} />
+                    ) : (
+                      <span className="inline-flex items-center gap-2 text-xs font-medium text-[#7A746B]">
+                        <span className="w-2 h-2 rounded-full bg-[#F7945E] animate-pulse" />
+                        {sendingLabel}
+                      </span>
+                    )}
                   </div>
                 </div>
               )}

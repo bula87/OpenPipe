@@ -14,7 +14,7 @@ import asyncio
 import hashlib
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from app.core.llm_context import merge_llm_context, read_llm_context
 from app.core.protocol import PayloadFormat, PipelineMessage, StreamType, extract_text_data
@@ -41,6 +41,7 @@ class RequestBridge:
     include_usage: bool = True
     collected_parts: List[str] = field(default_factory=list)
     error_message: Optional[str] = None
+    on_before_finish: Optional[Callable[[], Awaitable[None]]] = None
 
     async def push_delta(self, text: str) -> None:
         if text:
@@ -59,6 +60,11 @@ class RequestBridge:
         self.completed = True
         if error:
             self.error_message = error
+        if self.on_before_finish is not None:
+            try:
+                await self.on_before_finish()
+            except Exception as exc:
+                logger.error("RequestBridge on_before_finish error: %s", exc)
         await self.queue.put(StreamEvent(done=True, usage=usage, finish_reason=finish_reason, error=error))
 
 
