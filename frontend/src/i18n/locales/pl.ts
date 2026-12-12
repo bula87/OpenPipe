@@ -168,7 +168,11 @@ export const pl: TranslationDict = {
   'providers.addModalTitle': 'Dodaj dostawcę',
   'providers.addModalSubtitle': 'Wybierz szablon lub wpisz dowolny endpoint kompatybilny z OpenAI.',
   'providers.testConnection': 'Testuj połączenie',
-  'providers.changeModel': 'Zmień model',
+  'providers.changeModel': 'Edytuj / Model',
+  'providers.editModalTitle': 'Edytuj dostawcę',
+  'providers.providerName': 'Nazwa dostawcy',
+  'providers.duplicate': 'Duplikuj dostawcę',
+  'providers.saveChanges': 'Zapisz zmiany',
   'providers.empty': 'Nie skonfigurowano jeszcze żadnych dostawców.',
 
   // Knowledge Bases

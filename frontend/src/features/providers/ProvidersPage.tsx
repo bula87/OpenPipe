@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  Copy,
   Cpu,
   ListFilter,
   Loader2,
@@ -260,8 +261,9 @@ export const ProvidersPage: React.FC = () => {
   const [apiKey, setApiKey] = useState('');
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; message: string }>>({});
 
-  // Change-model modal state for existing providers
+  // Edit provider (name + model) modal state for existing providers
   const [editingProvider, setEditingProvider] = useState<ProviderRow | null>(null);
+  const [editName, setEditName] = useState('');
   const [editModel, setEditModel] = useState('');
   const [savingModel, setSavingModel] = useState(false);
 
@@ -292,15 +294,23 @@ export const ProvidersPage: React.FC = () => {
 
   const openChangeModel = (p: ProviderRow) => {
     setEditingProvider(p);
+    setEditName(p.name || '');
     setEditModel(String(p.config?.model || ''));
+  };
+
+  const duplicateProvider = async (p: ProviderRow) => {
+    const res = await api.post<ProviderRow>(`/api/v1/providers/${p.id}/duplicate`);
+    await refresh();
+    openChangeModel(res.data);
   };
 
   const saveModelChange = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingProvider || !editModel.trim() || savingModel) return;
+    if (!editingProvider || !editName.trim() || !editModel.trim() || savingModel) return;
     setSavingModel(true);
     try {
       await api.put(`/api/v1/providers/${editingProvider.id}`, {
+        name: editName.trim(),
         config: { model: editModel.trim() },
       });
       setTestResults((prev) => {
@@ -392,13 +402,22 @@ export const ProvidersPage: React.FC = () => {
                     <Pencil className="w-3 h-3" /> {t('providers.changeModel')}
                   </button>
                 </div>
-                <button
-                  onClick={() => remove(p.id)}
-                  className="p-1.5 rounded-lg hover:bg-rose-50 text-[#6E6A63] hover:text-rose-600 transition-colors shrink-0"
-                  title={t('common.delete')}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={() => void duplicateProvider(p)}
+                    className="p-1.5 rounded-lg hover:bg-[#EAE4DA] text-[#6E6A63] hover:text-[#1E1D1B] transition-colors shrink-0"
+                    title={t('providers.duplicate')}
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => remove(p.id)}
+                    className="p-1.5 rounded-lg hover:bg-rose-50 text-[#6E6A63] hover:text-rose-600 transition-colors shrink-0"
+                    title={t('common.delete')}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             </div>
           );
@@ -535,13 +554,13 @@ export const ProvidersPage: React.FC = () => {
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-base font-bold text-[#1E1D1B] truncate">Change Model</h2>
+                  <h2 className="text-base font-bold text-[#1E1D1B] truncate">{t('providers.editModalTitle')}</h2>
                   <span className="px-2 py-0.5 rounded-full bg-[#F2EFE8] text-[10px] font-semibold uppercase tracking-wider text-[#6E6A63]">
                     {editingProvider.plugin_type}
                   </span>
                 </div>
                 <p className="text-xs text-[#6E6A63] mt-0.5 truncate">
-                  {editingProvider.name} · <span className="font-mono">{editingProvider.config?.base_url}</span>
+                  <span className="font-mono">{editingProvider.config?.base_url}</span>
                 </p>
               </div>
               <button
@@ -552,6 +571,17 @@ export const ProvidersPage: React.FC = () => {
               >
                 <X className="w-4 h-4" />
               </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-[#54514B]">{t('providers.providerName')}</label>
+              <input
+                required
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                placeholder="e.g. OpenAI GPT-4o"
+                className="w-full rounded-2xl border border-[#E5DFD5] bg-[#FAF8F4] focus:bg-white focus:border-[#F7945E] focus:outline-none px-3.5 py-2 text-sm text-[#1E1D1B]"
+              />
             </div>
 
             <ModelSelectorField
@@ -571,14 +601,14 @@ export const ProvidersPage: React.FC = () => {
                 onClick={() => setEditingProvider(null)}
                 className="px-3.5 py-2 rounded-lg text-[13px] font-medium text-[#6E6A63] hover:bg-[#F2EFE8] transition-colors"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="submit"
-                disabled={!editModel.trim() || savingModel}
+                disabled={!editName.trim() || !editModel.trim() || savingModel}
                 className="px-4 py-2 rounded-lg bg-[#21201E] hover:bg-[#353330] disabled:opacity-50 text-[13px] font-medium text-white shadow-sm transition-colors"
               >
-                {savingModel ? 'Saving…' : 'Save Model'}
+                {savingModel ? t('common.saving') : t('providers.saveChanges')}
               </button>
             </div>
           </form>

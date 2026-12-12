@@ -232,6 +232,24 @@ async def update_provider(provider_id: str, body: ProviderUpdate, db: AsyncSessi
     return _to_read(p)
 
 
+@router.post("/{provider_id}/duplicate", response_model=ProviderRead, status_code=status.HTTP_201_CREATED)
+async def duplicate_provider(provider_id: str, db: AsyncSession = Depends(get_async_db)):
+    p = (await db.execute(select(Provider).where(Provider.id == provider_id))).scalar_one_or_none()
+    if p is None:
+        raise HTTPException(status_code=404, detail="Provider not found")
+    dup = Provider(
+        id=str(uuid.uuid4()),
+        name=f"{p.name} (Copy)",
+        plugin_type=p.plugin_type,
+        plugin_subtype=p.plugin_subtype,
+        config=dict(p.config or {}),
+    )
+    db.add(dup)
+    await db.commit()
+    await db.refresh(dup)
+    return _to_read(dup)
+
+
 @router.delete("/{provider_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_provider(provider_id: str, db: AsyncSession = Depends(get_async_db)):
     p = (await db.execute(select(Provider).where(Provider.id == provider_id))).scalar_one_or_none()

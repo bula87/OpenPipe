@@ -166,7 +166,11 @@ export const en = {
   'providers.addModalTitle': 'Add Upstream Provider',
   'providers.addModalSubtitle': 'Choose a preset or enter any OpenAI-compatible endpoint.',
   'providers.testConnection': 'Test Connection',
-  'providers.changeModel': 'Change Model',
+  'providers.changeModel': 'Edit / Model',
+  'providers.editModalTitle': 'Edit Provider',
+  'providers.providerName': 'Provider Name',
+  'providers.duplicate': 'Duplicate provider',
+  'providers.saveChanges': 'Save Changes',
   'providers.empty': 'No providers configured yet.',
 
   // Knowledge Bases
