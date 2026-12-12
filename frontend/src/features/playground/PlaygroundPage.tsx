@@ -45,6 +45,7 @@ export const PlaygroundPage: React.FC = () => {
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [serverGenerating, setServerGenerating] = useState(false);
   const [sendingLabel, setSendingLabel] = useState('Thinking…');
 
   const [trace, setTrace] = useState<RunTrace | null>(null);
@@ -167,13 +168,14 @@ export const PlaygroundPage: React.FC = () => {
         const res = await api.get<ChatSessionDetail>(`/api/v1/chat-sessions/${sid}`);
         const detail = res.data;
         const msgList = detail.messages || [];
-        const sig = `${detail.id}:${msgList.length}:${detail.updated_at || ''}:${detail.progression_stage || ''}:${detail.progression_readiness ?? ''}:${detail.progression_phase || ''}`;
+        const sig = `${detail.id}:${msgList.length}:${detail.updated_at || ''}:${detail.progression_stage || ''}:${detail.progression_readiness ?? ''}:${detail.progression_phase || ''}:${detail.is_generating ? 1 : 0}`;
 
         if (silent && sig === lastSyncedSignatureRef.current) {
           return;
         }
         lastSyncedSignatureRef.current = sig;
 
+        setServerGenerating(Boolean(detail.is_generating));
         setActiveSessionId(detail.id);
         syncUrlSession(detail.id);
         setMessages(
@@ -271,6 +273,7 @@ export const PlaygroundPage: React.FC = () => {
     prevUrlSessionRef.current = urlSessionParam;
     if (prev && !urlSessionParam) {
       setActiveSessionId(null);
+      setServerGenerating(false);
       setMessages([]);
       setTrace(null);
       setSessionState(null);
@@ -290,13 +293,13 @@ export const PlaygroundPage: React.FC = () => {
     };
     window.addEventListener('focus', syncNow);
     document.addEventListener('visibilitychange', syncNow);
-    const interval = window.setInterval(syncNow, 8000);
+    const interval = window.setInterval(syncNow, serverGenerating ? 2000 : 8000);
     return () => {
       window.removeEventListener('focus', syncNow);
       document.removeEventListener('visibilitychange', syncNow);
       window.clearInterval(interval);
     };
-  }, [activeSessionId, loadSessionsList, newChatModalOpen, openSession, quizLive, sending]);
+  }, [activeSessionId, loadSessionsList, newChatModalOpen, openSession, quizLive, sending, serverGenerating]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -368,7 +371,7 @@ export const PlaygroundPage: React.FC = () => {
   };
 
   const dispatchTurn = async (userText: string, displayUserText?: string) => {
-    if (!userText.trim() || !activeSessionId || !activeModelSlug || sending) return;
+    if (!userText.trim() || !activeSessionId || !activeModelSlug || sending || serverGenerating) return;
 
     const sid = activeSessionId;
     const pid = activePipelineId;
@@ -406,6 +409,7 @@ export const PlaygroundPage: React.FC = () => {
           user: sid,
           stream: true,
           messages: apiHistory,
+          openpipe_display_user_content: cleanUserDisplay,
         }),
       });
 
@@ -465,13 +469,8 @@ export const PlaygroundPage: React.FC = () => {
         ]);
       }
 
-      // Persist turn to database for cross-device sync
-      await api.post(`/api/v1/chat-sessions/${sid}/turns`, {
-        user_content: cleanUserDisplay,
-        assistant_content: finalAssistantText,
-        run_id: runId || null,
-        metadata_json: gradedExamResult ? { exam_result: gradedExamResult } : null,
-      });
+      // Both user and assistant messages are persisted server-side in /api/v1/chat-sessions/completions
+      // (even if the user closes the browser mid-stream). Refresh session list & background updaters.
       await loadSessionsList();
 
       // Background post-LLM updaters (working memory, session state, progression) settle ~1s later
@@ -479,6 +478,7 @@ export const PlaygroundPage: React.FC = () => {
         setTimeout(() => {
           void fetchRuntimeInspector(pid, sid, runId);
           void loadSessionsList();
+          void openSession(sid, undefined, true);
         }, 1200);
       }
     } catch (err: any) {
@@ -857,6 +857,18 @@ export const PlaygroundPage: React.FC = () => {
                   )}
                 </div>
               ))}
+
+              {/* Reconnected while server is still finishing a background turn */}
+              {!sending && serverGenerating && (
+                <div className="flex justify-start">
+                  <div className="max-w-[92%] sm:max-w-[82%] rounded-3xl rounded-bl-lg px-4 py-3 text-sm bg-white border border-[#EAE4DA] text-[#1E1D1B] shadow-card">
+                    <span className="inline-flex items-center gap-2 text-xs font-medium text-[#7A746B]">
+                      <span className="w-2 h-2 rounded-full bg-[#F7945E] animate-pulse" />
+                      {sendingLabel}
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {/* Inline Interactive Quiz / Exam Card */}
               {quizLive && progState?.active_exam && !examFullscreenOpen && (

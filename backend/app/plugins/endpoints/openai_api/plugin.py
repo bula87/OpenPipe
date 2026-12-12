@@ -39,9 +39,12 @@ class RequestBridge:
     queue: asyncio.Queue[StreamEvent] = field(default_factory=asyncio.Queue)
     completed: bool = False
     include_usage: bool = True
+    collected_parts: List[str] = field(default_factory=list)
+    error_message: Optional[str] = None
 
     async def push_delta(self, text: str) -> None:
         if text:
+            self.collected_parts.append(text)
             await self.queue.put(StreamEvent(delta=text))
 
     async def finish(
@@ -54,6 +57,8 @@ class RequestBridge:
         if self.completed:
             return
         self.completed = True
+        if error:
+            self.error_message = error
         await self.queue.put(StreamEvent(done=True, usage=usage, finish_reason=finish_reason, error=error))
 
 

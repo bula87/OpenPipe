@@ -20,11 +20,12 @@ from app.core.protocol import PayloadFormat, PipelineMessage, StreamType, is_pip
 from app.core.rate_limit import get_client_ip, rate_limiter
 from app.core.settings import settings
 from app.core.trace import RunTrace, trace_store
-from app.database import get_async_db
+from app.database import AsyncSessionLocal, get_async_db
 from app.engine.concurrency import pipeline_admission_gate
 from app.engine.executor import PipelineEngine
 from app.engine.model_router import list_exposed_models, resolve_model_route
 from app.models.api_key import ApiKey, GatewaySetting
+from app.models.chat_session import ChatMessage, ChatSession
 from app.routers.api_keys import load_gateway_rate_limits
 
 from .plugin import OpenAIApiPlugin
@@ -35,6 +36,36 @@ router = APIRouter(prefix="/v1", tags=["openai-compatible-api"])
 
 # Track background pipeline tasks so post-egress memory/state updaters aren't GC'd
 _active_pipeline_tasks: set[asyncio.Task] = set()
+
+# Track chat sessions currently executing a background turn (so reconnecting clients see "Thinking…")
+_generating_sessions: Dict[str, int] = {}
+
+
+def is_session_generating(session_id: str) -> bool:
+    return _generating_sessions.get(session_id, 0) > 0
+
+
+def _extract_last_user_text(messages: List[Dict[str, Any]]) -> str:
+    for m in reversed(messages or []):
+        if isinstance(m, dict) and m.get("role") == "user":
+            content = m.get("content")
+            if isinstance(content, str):
+                return content
+            if isinstance(content, list):
+                parts = [
+                    str(item.get("text") or "")
+                    for item in content
+                    if isinstance(item, dict) and item.get("type") == "text"
+                ]
+                return "\n".join(p for p in parts if p)
+    return ""
+
+
+def _auto_session_title(text: str) -> str:
+    cleaned = " ".join((text or "").strip().split())
+    if not cleaned:
+        return "New Chat"
+    return cleaned[:48] + ("…" if len(cleaned) > 48 else "")
 
 
 _MAX_SESSION_ID_LEN = 128
@@ -262,6 +293,7 @@ async def execute_chat_completions(
     x_openpipe_trace: Optional[str] = None,
     x_openpipe_client: Optional[str] = None,
     require_api_key: bool = True,
+    persist_chat_session: bool = False,
 ):
     raw_body = await request.body()
     if len(raw_body) > settings.max_chat_body_bytes:
@@ -401,6 +433,36 @@ async def execute_chat_completions(
     )
 
     bridge = OpenAIApiPlugin.register_bridge(request_id)
+
+    # Server-side Studio Chat persistence: save the user message BEFORE running the pipeline
+    # so disconnecting / closing a mobile browser mid-response NEVER loses the turn!
+    persisted_session_id: Optional[str] = None
+    raw_user_text = _extract_last_user_text(messages)
+    display_user_text = str(body.get("openpipe_display_user_content") or "").strip() or raw_user_text
+    if persist_chat_session and x_session_id and display_user_text.strip():
+        sess_row = (
+            await db.execute(select(ChatSession).where(ChatSession.id == x_session_id))
+        ).scalar_one_or_none()
+        if sess_row is not None:
+            now_user = datetime.now(timezone.utc)
+            db.add(
+                ChatMessage(
+                    id=str(uuid.uuid4()),
+                    session_id=sess_row.id,
+                    role="user",
+                    content=display_user_text,
+                    created_at=now_user,
+                )
+            )
+            if int(sess_row.message_count or 0) == 0 and (not sess_row.title or sess_row.title == "New Chat"):
+                sess_row.title = _auto_session_title(display_user_text)
+            sess_row.message_count = int(sess_row.message_count or 0) + 1
+            sess_row.last_message_preview = " ".join(display_user_text.strip().split())[:140]
+            sess_row.updated_at = now_user
+            await db.commit()
+            persisted_session_id = sess_row.id
+            _generating_sessions[persisted_session_id] = _generating_sessions.get(persisted_session_id, 0) + 1
+
     engine = PipelineEngine(
         route.pipeline.dag_json,
         pipeline_id=route.pipeline.id,
@@ -408,6 +470,72 @@ async def execute_chat_completions(
         model_slug=model_slug,
         trace=trace,
     )
+
+    async def _persist_assistant_reply() -> None:
+        if not persisted_session_id:
+            return
+        try:
+            assistant_text = "".join(bridge.collected_parts)
+            if not assistant_text and bridge.error_message:
+                assistant_text = f"[Pipeline Error]: {bridge.error_message}"
+
+            metadata_json: Optional[Dict[str, Any]] = None
+            if "[OPENPIPE_EXAM_SUBMISSION]" in raw_user_text:
+                try:
+                    from app.plugins.utilities.progression.models import ProgressionState
+
+                    async with AsyncSessionLocal() as prog_db:
+                        prog_row = (
+                            await prog_db.execute(
+                                select(ProgressionState).where(
+                                    ProgressionState.pipeline_id == route.pipeline.id,
+                                    ProgressionState.session_key == persisted_session_id,
+                                )
+                            )
+                        ).scalar_one_or_none()
+                        if prog_row and isinstance(prog_row.state_json, dict):
+                            last_eval = prog_row.state_json.get("last_evaluation")
+                            if isinstance(last_eval, dict) and last_eval.get("type") in (
+                                "exam",
+                                "welcome_placement",
+                                "step_test",
+                                "step_check",
+                            ):
+                                metadata_json = {"exam_result": last_eval}
+                except Exception as exc:
+                    logger.debug("Could not attach exam_result metadata to persisted message: %s", exc)
+
+            async with AsyncSessionLocal() as save_db:
+                sess_row = (
+                    await save_db.execute(select(ChatSession).where(ChatSession.id == persisted_session_id))
+                ).scalar_one_or_none()
+                if sess_row is None:
+                    return
+                now_asst = datetime.now(timezone.utc)
+                save_db.add(
+                    ChatMessage(
+                        id=str(uuid.uuid4()),
+                        session_id=persisted_session_id,
+                        role="assistant",
+                        content=assistant_text,
+                        run_id=request_id,
+                        metadata_json=metadata_json,
+                        created_at=now_asst,
+                    )
+                )
+                sess_row.message_count = int(sess_row.message_count or 0) + 1
+                preview_src = assistant_text.strip() or display_user_text.strip()
+                sess_row.last_message_preview = " ".join(preview_src.split())[:140]
+                sess_row.updated_at = now_asst
+                await save_db.commit()
+        except Exception as exc:
+            logger.error("Failed to persist background assistant reply for session %s: %s", persisted_session_id, exc)
+        finally:
+            remaining = _generating_sessions.get(persisted_session_id, 1) - 1
+            if remaining <= 0:
+                _generating_sessions.pop(persisted_session_id, None)
+            else:
+                _generating_sessions[persisted_session_id] = remaining
 
     async def _run_pipeline():
         try:
@@ -421,6 +549,8 @@ async def execute_chat_completions(
                     error="Pipeline finished without reaching an OpenAI API Output node.",
                     finish_reason="error",
                 )
+            await _persist_assistant_reply()
+            OpenAIApiPlugin.discard_bridge(request_id)
 
     task = asyncio.create_task(_run_pipeline())
     _active_pipeline_tasks.add(task)
@@ -495,8 +625,9 @@ async def execute_chat_completions(
                             yield f"data: {json.dumps(usage_chunk, ensure_ascii=False)}\n\n"
                         break
                 yield "data: [DONE]\n\n"
-            finally:
-                OpenAIApiPlugin.discard_bridge(request_id)
+            except asyncio.CancelledError:
+                # Client disconnected mid-stream (e.g. mobile browser closed); let _run_pipeline() finish in background!
+                return
 
         return StreamingResponse(
             _sse_generator(),
@@ -524,8 +655,8 @@ async def execute_chat_completions(
                 finish_reason = event.finish_reason
                 error_text = event.error
                 break
-    finally:
-        OpenAIApiPlugin.discard_bridge(request_id)
+    except asyncio.CancelledError:
+        return JSONResponse(content={}, status_code=499)
 
     if error_text and not parts:
         return _openai_error(

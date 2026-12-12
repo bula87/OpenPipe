@@ -15,7 +15,7 @@ from app.core.registry import PluginRegistry
 from app.database import get_async_db
 from app.engine.model_router import list_exposed_models
 from app.models.chat_session import ChatMessage, ChatSession
-from app.plugins.endpoints.openai_api.router import execute_chat_completions
+from app.plugins.endpoints.openai_api.router import execute_chat_completions, is_session_generating
 
 router = APIRouter(prefix="/api/v1/chat-sessions", tags=["chat-sessions"])
 
@@ -63,6 +63,7 @@ def _serialize_session(
         "progression_stage": meta.get("progression_stage"),
         "progression_readiness": meta.get("progression_readiness"),
         "progression_phase": meta.get("progression_phase"),
+        "is_generating": is_session_generating(row.id),
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
@@ -120,6 +121,7 @@ async def studio_chat_completions(
         x_openpipe_trace=x_openpipe_trace,
         x_openpipe_client="web_ui",
         require_api_key=False,
+        persist_chat_session=True,
     )
 
 
