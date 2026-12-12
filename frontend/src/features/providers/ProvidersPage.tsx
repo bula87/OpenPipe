@@ -140,9 +140,9 @@ const ModelSelectorField: React.FC<ModelSelectorFieldProps> = ({
               ? 'Query provider /models endpoint and pick from available models'
               : disabledHint || 'Enter provider details to enable model selection'
           }
-          className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-2xl text-xs font-semibold transition-all shrink-0 ${
+          className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all shrink-0 ${
             canFetch && !fetching
-              ? 'bg-[#FFF4ED] hover:bg-[#F7945E] text-[#D4622A] hover:text-white border border-[#F7C5A5] hover:border-[#F7945E] shadow-sm cursor-pointer'
+              ? 'border border-[#EAE4DA] bg-[#FAF8F4] hover:border-[#F7945E] hover:bg-[#FFF4ED] active:scale-[0.98] text-[#5C5852] hover:text-[#D4622A] cursor-pointer'
               : 'bg-[#F2EFE8] text-[#A8A298] border border-[#E8E2D7] cursor-not-allowed'
           }`}
         >
@@ -334,7 +334,7 @@ export const ProvidersPage: React.FC = () => {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-5 sm:space-y-6">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-5 sm:space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1E1D1B]">{t('providers.title')}</h1>
@@ -354,7 +354,7 @@ export const ProvidersPage: React.FC = () => {
           return (
             <div
               key={p.id}
-              className="rounded-3xl border border-[#EAE4DA] bg-white p-5 space-y-3 shadow-[0_6px_22px_rgba(30,29,27,0.04)]"
+              className="rounded-2xl border border-[#EAE4DA] bg-white p-5 space-y-3 shadow-card"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-3 min-w-0">
@@ -381,20 +381,20 @@ export const ProvidersPage: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     onClick={() => testProvider(p.id)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F7F5F0] hover:bg-[#EFEAE0] text-xs font-medium text-[#1E1D1B] transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#EAE4DA] bg-[#FAF8F4] hover:border-[#F7945E] hover:bg-[#FFF4ED] active:scale-[0.98] text-xs font-semibold text-[#5C5852] hover:text-[#D4622A] transition-all"
                   >
-                    <Zap className="w-3.5 h-3.5 text-[#E57A42]" /> {t('providers.testConnection')}
+                    <Zap className="w-3 h-3" /> {t('providers.testConnection')}
                   </button>
                   <button
                     onClick={() => openChangeModel(p)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFF4ED] hover:bg-[#F7945E] text-xs font-medium text-[#D4622A] hover:text-white border border-[#FADAC5] hover:border-[#F7945E] transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#EAE4DA] bg-[#FAF8F4] hover:border-[#F7945E] hover:bg-[#FFF4ED] active:scale-[0.98] text-xs font-semibold text-[#5C5852] hover:text-[#D4622A] transition-all"
                   >
                     <Pencil className="w-3 h-3" /> {t('providers.changeModel')}
                   </button>
                 </div>
                 <button
                   onClick={() => remove(p.id)}
-                  className="p-2 rounded-full hover:bg-rose-50 text-[#9B958C] hover:text-rose-600 transition-colors shrink-0"
+                  className="p-1.5 rounded-lg hover:bg-rose-50 text-[#6E6A63] hover:text-rose-600 transition-colors shrink-0"
                   title={t('common.delete')}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -410,7 +410,7 @@ export const ProvidersPage: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-[#1E1D1B]/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4">
           <form
             onSubmit={createProvider}
-            className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-3xl border border-[#EAE4DA] bg-white p-5 sm:p-6 space-y-4 shadow-[0_24px_60px_rgba(30,29,27,0.18)]"
+            className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-[#EAE4DA] bg-white p-5 sm:p-6 space-y-4 shadow-[0_24px_60px_rgba(30,29,27,0.18)]"
           >
             <div className="flex items-center justify-between">
               <div>
@@ -530,7 +530,7 @@ export const ProvidersPage: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-[#1E1D1B]/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4">
           <form
             onSubmit={saveModelChange}
-            className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-3xl border border-[#EAE4DA] bg-white p-5 sm:p-6 space-y-4 shadow-[0_24px_60px_rgba(30,29,27,0.18)]"
+            className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-[#EAE4DA] bg-white p-5 sm:p-6 space-y-4 shadow-[0_24px_60px_rgba(30,29,27,0.18)]"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">

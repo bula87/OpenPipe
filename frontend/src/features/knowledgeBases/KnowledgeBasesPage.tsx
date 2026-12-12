@@ -118,7 +118,7 @@ export const KnowledgeBasesPage: React.FC = () => {
             <div
               key={kb.id}
               onClick={() => setSelectedId(kb.id)}
-              className={`p-4 rounded-xl border cursor-pointer transition-colors ${
+              className={`p-4 rounded-2xl border shadow-card cursor-pointer transition-colors ${
                 selectedId === kb.id
                   ? 'border-indigo-500 bg-indigo-500/10'
                   : 'border-slate-800 bg-slate-900/60 hover:border-slate-700'
@@ -134,7 +134,7 @@ export const KnowledgeBasesPage: React.FC = () => {
                     e.stopPropagation();
                     void deleteKb(kb.id);
                   }}
-                  className="text-slate-500 hover:text-rose-400"
+                  className="p-1.5 rounded-lg hover:bg-rose-50 text-[#6E6A63] hover:text-rose-600 transition-colors"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -149,11 +149,11 @@ export const KnowledgeBasesPage: React.FC = () => {
 
         <div className="lg:col-span-2">
           {!selectedKb ? (
-            <div className="rounded-xl border border-dashed border-slate-800 p-12 text-center text-sm text-slate-500">
+            <div className="rounded-2xl border border-dashed border-slate-800 p-12 text-center text-sm text-slate-500">
               {t('kb.selectPrompt')}
             </div>
           ) : (
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 space-y-5">
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 space-y-5 shadow-card">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
                 <div>
                   <h2 className="text-base font-semibold">{selectedKb.name}</h2>
@@ -183,7 +183,7 @@ export const KnowledgeBasesPage: React.FC = () => {
                             await api.delete(`/api/v1/knowledge-bases/${selectedKb.id}/documents/${d.id}`);
                             await Promise.all([loadDocs(selectedKb.id), loadAll()]);
                           }}
-                          className="text-slate-500 hover:text-rose-400"
+                          className="p-1.5 rounded-lg hover:bg-rose-50 text-[#6E6A63] hover:text-rose-600 transition-colors"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -202,7 +202,10 @@ export const KnowledgeBasesPage: React.FC = () => {
                     placeholder="Ask a test query (e.g. por vs para rules)…"
                     className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs"
                   />
-                  <button type="submit" className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs flex items-center gap-1.5">
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#EAE4DA] bg-[#FAF8F4] hover:border-[#F7945E] hover:bg-[#FFF4ED] active:scale-[0.98] text-xs font-semibold text-[#5C5852] hover:text-[#D4622A] transition-all"
+                  >
                     <Search className="w-3.5 h-3.5" /> Search
                   </button>
                 </div>
@@ -227,7 +230,7 @@ export const KnowledgeBasesPage: React.FC = () => {
 
       {createOpen && (
         <div className="fixed inset-0 z-50 bg-[#1E1D1B]/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4">
-          <form onSubmit={createKb} className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 p-4 sm:p-6 space-y-4">
+          <form onSubmit={createKb} className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 sm:p-6 space-y-4 shadow-2xl">
             <h2 className="text-base font-semibold">Create Knowledge Base</h2>
             <div>
               <label className="block text-xs text-slate-300 mb-1">Name</label>
@@ -247,8 +250,8 @@ export const KnowledgeBasesPage: React.FC = () => {
               </select>
             </div>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setCreateOpen(false)} className="px-3 py-1.5 text-sm text-slate-400">Cancel</button>
-              <button type="submit" className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium text-white">Create</button>
+              <button type="button" onClick={() => setCreateOpen(false)} className="px-3.5 py-2 rounded-lg text-[13px] text-slate-400 hover:bg-slate-800">Cancel</button>
+              <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-[13px] font-medium text-white">Create</button>
             </div>
           </form>
         </div>

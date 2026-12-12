@@ -70,7 +70,7 @@ export const SessionSelectionView: React.FC<SessionSelectionViewProps> = ({
         onClose={onCloseNewChatModal}
       />
 
-      <div className="max-w-5xl mx-auto p-4 sm:p-6 lg:p-8 space-y-5">
+      <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-5 sm:space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -79,7 +79,7 @@ export const SessionSelectionView: React.FC<SessionSelectionViewProps> = ({
                 {sessions.length}
               </span>
             </div>
-            <p className="text-xs sm:text-sm text-[#6E6A63] mt-0.5">
+            <p className="text-xs sm:text-sm text-[#6E6A63] mt-1">
               {t('chat.subtitle')}
             </p>
           </div>
@@ -216,53 +216,6 @@ export const SessionSelectionView: React.FC<SessionSelectionViewProps> = ({
                           </div>
                         </div>
                       )}
-
-                      {!isEditing && (
-                        <div
-                          className="flex items-center gap-0.5 shrink-0 opacity-90 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            title={s.pinned ? t('chat.unpin') : t('chat.pin')}
-                            onClick={() => onTogglePin(s)}
-                            className={`p-1.5 rounded-full hover:bg-[#F7F5F0] ${
-                              s.pinned ? 'text-[#E57A42]' : 'text-[#8E8980] hover:text-[#1E1D1B]'
-                            }`}
-                          >
-                            <Pin className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            title={t('chat.rename')}
-                            onClick={() => {
-                              setEditingId(s.id);
-                              setDraftTitle(s.title);
-                            }}
-                            className="p-1.5 rounded-full hover:bg-[#F7F5F0] text-[#8E8980] hover:text-[#1E1D1B]"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            title={t('chat.deleteChat')}
-                            onClick={() => {
-                              void (async () => {
-                                const ok = await confirmDialog({
-                                  title: t('chat.deleteConfirmTitle', { title: s.title || t('chat.newChat') }),
-                                  message: t('chat.deleteConfirmBody'),
-                                  confirmLabel: t('chat.deleteConfirmBtn'),
-                                  variant: 'danger',
-                                });
-                                if (ok) onDeleteSession(s.id);
-                              })();
-                            }}
-                            className="p-1.5 rounded-full hover:bg-[#FDECEC] text-[#8E8980] hover:text-[#D64545]"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
                     </div>
 
                     {s.last_message_preview ? (
@@ -274,24 +227,73 @@ export const SessionSelectionView: React.FC<SessionSelectionViewProps> = ({
                     )}
                   </div>
 
-                  <div className="flex items-center flex-wrap gap-1.5 pt-2 border-t border-[#F0EBE1]">
-                    {s.model_slug && (
-                      <span className="text-[10px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-[#F7F5F0] border border-[#EAE4DA] text-[#5C5852] truncate max-w-[150px]">
-                        {s.model_slug}
-                      </span>
-                    )}
-                    {s.progression_stage && (
-                      <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FFF4ED] border border-[#FCCCA9] text-[#C85F28]">
-                        {s.progression_stage}
-                        {s.progression_readiness !== null && s.progression_readiness !== undefined
-                          ? ` · ${s.progression_readiness}%`
-                          : ''}
-                      </span>
-                    )}
-                    {quizActive && (
-                      <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#EAF6EF] border border-[#BFE3CE] text-[#236B42]">
-                        {t('chat.quizReady')}
-                      </span>
+                  <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[#F0EBE1]">
+                    <div className="flex items-center flex-wrap gap-1.5 min-w-0">
+                      {s.model_slug && (
+                        <span className="text-[10px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-[#F7F5F0] border border-[#EAE4DA] text-[#5C5852] truncate max-w-[150px]">
+                          {s.model_slug}
+                        </span>
+                      )}
+                      {s.progression_stage && (
+                        <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FFF4ED] border border-[#FCCCA9] text-[#C85F28]">
+                          {s.progression_stage}
+                          {s.progression_readiness !== null && s.progression_readiness !== undefined
+                            ? ` · ${s.progression_readiness}%`
+                            : ''}
+                        </span>
+                      )}
+                      {quizActive && (
+                        <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#EAF6EF] border border-[#BFE3CE] text-[#236B42]">
+                          {t('chat.quizReady')}
+                        </span>
+                      )}
+                    </div>
+
+                    {!isEditing && (
+                      <div
+                        className="flex items-center gap-1 shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          title={s.pinned ? t('chat.unpin') : t('chat.pin')}
+                          onClick={() => onTogglePin(s)}
+                          className={`p-1.5 rounded-lg hover:bg-[#EAE4DA] transition-colors ${
+                            s.pinned ? 'text-[#E57A42]' : 'text-[#6E6A63] hover:text-[#1E1D1B]'
+                          }`}
+                        >
+                          <Pin className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title={t('chat.rename')}
+                          onClick={() => {
+                            setEditingId(s.id);
+                            setDraftTitle(s.title);
+                          }}
+                          className="p-1.5 rounded-lg hover:bg-[#EAE4DA] text-[#6E6A63] hover:text-[#1E1D1B] transition-colors"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title={t('chat.deleteChat')}
+                          onClick={() => {
+                            void (async () => {
+                              const ok = await confirmDialog({
+                                title: t('chat.deleteConfirmTitle', { title: s.title || t('chat.newChat') }),
+                                message: t('chat.deleteConfirmBody'),
+                                confirmLabel: t('chat.deleteConfirmBtn'),
+                                variant: 'danger',
+                              });
+                              if (ok) onDeleteSession(s.id);
+                            })();
+                          }}
+                          className="p-1.5 rounded-lg hover:bg-rose-50 text-[#6E6A63] hover:text-rose-600 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>

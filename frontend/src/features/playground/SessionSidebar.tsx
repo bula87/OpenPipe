@@ -209,16 +209,16 @@ export const SessionSidebar: React.FC<SessionSidebarProps> = ({
 
                 {!isEditing && (
                   <div
-                    className="flex items-center gap-0.5 shrink-0 opacity-80 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity"
+                    className="flex items-center gap-0.5 shrink-0"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <button
                       type="button"
                       title={s.pinned ? 'Unpin' : 'Pin'}
                       onClick={() => onTogglePin(s)}
-                      className={`p-1 rounded-lg hover:bg-[#F7F5F0] ${s.pinned ? 'text-[#E57A42]' : 'text-[#8E8980] hover:text-[#1E1D1B]'}`}
+                      className={`p-1.5 rounded-lg hover:bg-[#EAE4DA] transition-colors ${s.pinned ? 'text-[#E57A42]' : 'text-[#6E6A63] hover:text-[#1E1D1B]'}`}
                     >
-                      <Pin className="w-3 h-3" />
+                      <Pin className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
@@ -227,9 +227,9 @@ export const SessionSidebar: React.FC<SessionSidebarProps> = ({
                         setEditingId(s.id);
                         setDraftTitle(s.title);
                       }}
-                      className="p-1 rounded-lg hover:bg-[#F7F5F0] text-[#8E8980] hover:text-[#1E1D1B]"
+                      className="p-1.5 rounded-lg hover:bg-[#EAE4DA] text-[#6E6A63] hover:text-[#1E1D1B] transition-colors"
                     >
-                      <Edit3 className="w-3 h-3" />
+                      <Edit3 className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
@@ -245,9 +245,9 @@ export const SessionSidebar: React.FC<SessionSidebarProps> = ({
                           if (ok) onDelete(s.id);
                         })();
                       }}
-                      className="p-1 rounded-lg hover:bg-[#FDECEC] text-[#8E8980] hover:text-[#D64545]"
+                      className="p-1.5 rounded-lg hover:bg-rose-50 text-[#6E6A63] hover:text-rose-600 transition-colors"
                     >
-                      <Trash2 className="w-3 h-3" />
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}

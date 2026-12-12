@@ -254,7 +254,7 @@ export const ApiKeysPage: React.FC = () => {
   const numGlobalDay = Math.max(0, Math.floor(Number(globalChatDay) || 0));
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-5 sm:space-y-6">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-5 sm:space-y-6">
       <div>
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1E1D1B]">{t('apiKeys.title')}</h1>
         <p className="text-xs sm:text-sm text-[#6E6A63] mt-1">{t('apiKeys.subtitle')}</p>
@@ -263,7 +263,7 @@ export const ApiKeysPage: React.FC = () => {
       {/* Global Default Rate Limits */}
       <form
         onSubmit={saveGlobalLimits}
-        className="rounded-3xl border border-[#EAE4DA] bg-white p-4 sm:p-5 shadow-card space-y-4"
+        className="rounded-2xl border border-[#EAE4DA] bg-white p-4 sm:p-5 shadow-card space-y-4"
       >
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="flex items-start gap-2.5">
@@ -330,7 +330,7 @@ export const ApiKeysPage: React.FC = () => {
         </div>
       </form>
 
-      <label className="flex items-center gap-3 p-4 rounded-3xl border border-[#EAE4DA] bg-white shadow-card cursor-pointer">
+      <label className="flex items-center gap-3 p-4 rounded-2xl border border-[#EAE4DA] bg-white shadow-card cursor-pointer">
         <input
           type="checkbox"
           checked={allowOpen}
@@ -346,7 +346,7 @@ export const ApiKeysPage: React.FC = () => {
       {/* Create Key Form */}
       <form
         onSubmit={createKey}
-        className="rounded-3xl border border-[#EAE4DA] bg-white p-4 sm:p-5 shadow-card space-y-4"
+        className="rounded-2xl border border-[#EAE4DA] bg-white p-4 sm:p-5 shadow-card space-y-4"
       >
         <div className="flex flex-col sm:flex-row sm:items-center gap-2">
           <input
@@ -428,7 +428,7 @@ export const ApiKeysPage: React.FC = () => {
       {/* Existing Keys List */}
       <div className="space-y-3">
         {keys.length === 0 && (
-          <div className="rounded-3xl border border-[#EAE4DA] bg-white p-6 text-center text-sm text-[#7A746B]">
+          <div className="rounded-2xl border border-[#EAE4DA] bg-white p-6 text-center text-sm text-[#7A746B] shadow-card">
             {t('apiKeys.empty')}
           </div>
         )}
@@ -438,7 +438,7 @@ export const ApiKeysPage: React.FC = () => {
           return (
             <div
               key={k.id}
-              className="rounded-3xl border border-[#EAE4DA] bg-white p-4 sm:p-5 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              className="rounded-2xl border border-[#EAE4DA] bg-white p-4 sm:p-5 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
               <div className="flex items-start gap-3 min-w-0">
                 <span className="w-9 h-9 rounded-2xl bg-[#FFF4ED] text-[#E57A42] flex items-center justify-center shrink-0 mt-0.5">
@@ -483,7 +483,7 @@ export const ApiKeysPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => openEditKey(k)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#EAE4DA] bg-[#FAF8F4] hover:border-[#F7945E] text-xs font-semibold text-[#5C5852] hover:text-[#D4622A] transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#EAE4DA] bg-[#FAF8F4] hover:border-[#F7945E] hover:bg-[#FFF4ED] active:scale-[0.98] text-xs font-semibold text-[#5C5852] hover:text-[#D4622A] transition-all"
                 >
                   <Pencil className="w-3 h-3" /> {t('apiKeys.editAccessLimits')}
                 </button>
@@ -491,7 +491,7 @@ export const ApiKeysPage: React.FC = () => {
                   type="button"
                   onClick={() => void remove(k.id)}
                   title={t('apiKeys.revokeConfirm')}
-                  className="p-2 rounded-full hover:bg-rose-50 text-[#9B958C] hover:text-rose-600 transition-colors"
+                  className="p-1.5 rounded-lg hover:bg-rose-50 text-[#6E6A63] hover:text-rose-600 transition-colors"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -510,7 +510,7 @@ export const ApiKeysPage: React.FC = () => {
           <form
             onSubmit={saveEditKey}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-3xl border border-[#EAE4DA] bg-white p-5 sm:p-6 space-y-4 shadow-[0_24px_60px_rgba(30,29,27,0.18)]"
+            className="w-full max-w-lg rounded-2xl border border-[#EAE4DA] bg-white p-5 sm:p-6 space-y-4 shadow-[0_24px_60px_rgba(30,29,27,0.18)]"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">

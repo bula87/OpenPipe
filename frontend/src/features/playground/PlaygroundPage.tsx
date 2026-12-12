@@ -263,10 +263,13 @@ export const PlaygroundPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Return to Session Selection Page when navigating back to /playground without ?session=
+  // Return to Session Selection Page only when URL actually transitions from ?session=<id> back to /playground
   const urlSessionParam = params.get('session');
+  const prevUrlSessionRef = useRef<string | null>(urlSessionParam);
   useEffect(() => {
-    if (!urlSessionParam && activeSessionId) {
+    const prev = prevUrlSessionRef.current;
+    prevUrlSessionRef.current = urlSessionParam;
+    if (prev && !urlSessionParam) {
       setActiveSessionId(null);
       setMessages([]);
       setTrace(null);
@@ -274,7 +277,7 @@ export const PlaygroundPage: React.FC = () => {
       setProgression(null);
       setExamFullscreenOpen(false);
     }
-  }, [urlSessionParam, activeSessionId]);
+  }, [urlSessionParam]);
 
   // Always-on cross-device sync: focus, visibilitychange, and gentle 8s background poll when idle
   useEffect(() => {

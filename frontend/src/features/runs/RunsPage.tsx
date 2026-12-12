@@ -44,7 +44,7 @@ export const RunsPage: React.FC = () => {
             <div
               key={r.run_id}
               onClick={() => inspect(r.run_id)}
-              className={`p-3.5 rounded-xl border cursor-pointer flex items-center justify-between gap-3 ${
+              className={`p-3.5 rounded-2xl border shadow-card cursor-pointer flex items-center justify-between gap-3 ${
                 selected?.run_id === r.run_id
                   ? 'border-indigo-500 bg-indigo-500/10'
                   : 'border-slate-800 bg-slate-900/60 hover:border-slate-700'
@@ -74,7 +74,7 @@ export const RunsPage: React.FC = () => {
           ))}
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3 h-fit">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3 h-fit shadow-card">
           <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
             <Activity className="w-4 h-4 text-indigo-400" />
             <span className="text-sm font-semibold">{t('runs.traceDetails')}</span>
