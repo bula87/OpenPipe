@@ -32,6 +32,7 @@ def build_progression_manifest() -> PluginManifest:
                 color="amber",
                 config_schema={
                     "type": "object",
+                    "required": ["evaluator_provider_id"],
                     "properties": {
                         "stages_json": {
                             "type": "string",

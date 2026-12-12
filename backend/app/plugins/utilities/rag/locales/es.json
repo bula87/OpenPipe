@@ -51,7 +51,8 @@
           ]
         },
         "embedding_provider_id": {
-          "title": "Proveedor de embeddings (opcional)"
+          "title": "Proveedor de embeddings (opcional)",
+          "description": "Opcional: déjalo vacío para búsqueda por palabras clave o selecciona un proveedor de embeddings para búsqueda híbrida semántica."
         },
         "top_k": {
           "title": "Hechos Top K"
@@ -76,7 +77,8 @@
           "title": "Proveedor LLM de respaldo (opcional)"
         },
         "embedding_provider_id": {
-          "title": "Proveedor de embeddings (opcional)"
+          "title": "Proveedor de embeddings (opcional)",
+          "description": "Opcional: déjalo vacío para búsqueda por palabras clave o selecciona un proveedor de embeddings para búsqueda híbrida semántica."
         },
         "memory_scope": {
           "title": "Ámbito de memoria",

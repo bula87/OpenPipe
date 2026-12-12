@@ -80,11 +80,13 @@ class RagPlugin(BasePlugin):
                     color="amber",
                     config_schema={
                         "type": "object",
+                        "required": ["knowledge_base_id"],
                         "properties": {
                             "knowledge_base_id": {
                                 "type": "string",
                                 "title": "Knowledge Base",
                                 "ui:widget": "rag_kb_selector",
+                                "description": "Select the Knowledge Base to search (required for pipeline-global RAG).",
                             },
                             "top_k": {"type": "integer", "title": "Top K Results", "default": 5, "minimum": 1, "maximum": 20},
                             "min_score": {"type": "number", "title": "Minimum Similarity Score", "default": 0.15, "minimum": 0.0, "maximum": 1.0},
@@ -120,6 +122,7 @@ class RagPlugin(BasePlugin):
                                 "title": "Embedding Provider (optional)",
                                 "ui:widget": "capability_instance_selector",
                                 "target_capability": "embedding",
+                                "description": "Optional: leave blank for keyword search fallback, or select an embedding provider for hybrid vector + keyword recall.",
                             },
                             "top_k": {"type": "integer", "title": "Top K Facts", "default": 5, "minimum": 1, "maximum": 20},
                             "min_score": {"type": "number", "title": "Minimum Similarity Score", "default": 0.15, "minimum": 0.0, "maximum": 1.0},
@@ -168,6 +171,7 @@ class RagPlugin(BasePlugin):
                                 "title": "Embedding Provider (optional)",
                                 "ui:widget": "capability_instance_selector",
                                 "target_capability": "embedding",
+                                "description": "Optional: leave blank for keyword search fallback, or select an embedding provider for hybrid vector + keyword recall.",
                             },
                             "memory_scope": _memory_scope_schema("session_isolated"),
                             "extraction_prompt": {

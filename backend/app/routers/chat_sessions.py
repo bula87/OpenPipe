@@ -199,6 +199,7 @@ async def get_chat_session(session_id: str, db: AsyncSession = Depends(get_async
 
     return {
         **_serialize_session(row, meta_by_sid.get(row.id)),
+        "message_count": max(int(row.message_count or 0), len(msgs)),
         "messages": [_serialize_message(m) for m in msgs],
     }
 

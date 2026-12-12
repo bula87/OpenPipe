@@ -34,6 +34,7 @@ class PersonaPlugin(BasePlugin):
                     color="indigo",
                     config_schema={
                         "type": "object",
+                        "required": ["character_definition"],
                         "properties": {
                             "character_definition": {
                                 "type": "string",

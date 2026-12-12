@@ -128,6 +128,23 @@ async def _validate_dag(
         elif ptype == "progression_tracker":
             if not str(nd.get("evaluator_provider_id") or "").strip():
                 warnings.append({"code": "MISSING_AUX_PROVIDER", "severity": "warning", "node_id": nid, "message": "Select an Evaluator & Exam LLM Provider on Progression Tracker."})
+        elif ptype == "rag_retrieval":
+            scope = str(nd.get("memory_scope") or "pipeline_global")
+            if scope == "pipeline_global" and not str(nd.get("knowledge_base_id") or "").strip():
+                warnings.append({"code": "MISSING_KNOWLEDGE_BASE", "severity": "warning", "node_id": nid, "message": "Select a Knowledge Base on 'Search Knowledge Base'."})
+        elif ptype == "persona":
+            if not str(nd.get("character_definition") or "").strip():
+                warnings.append({"code": "EMPTY_PERSONA", "severity": "warning", "node_id": nid, "message": "Role / Persona has an empty Role / Character Definition."})
+        elif ptype == "session_state":
+            has_update_wire = any(
+                e.get("target") == nid and e.get("targetHandle") == "update_input"
+                for e in raw_edges
+            )
+            if has_update_wire and not str(nd.get("updater_provider_id") or "").strip():
+                warnings.append({"code": "MISSING_AUX_PROVIDER", "severity": "warning", "node_id": nid, "message": "Session State has update_input wired — select a State Updater LLM Provider so state updates after each turn."})
+        elif ptype == "text_inject":
+            if not str(nd.get("message_text") or "").strip() and not str(nd.get("message_variants") or "").strip():
+                warnings.append({"code": "EMPTY_TEXT_INJECT", "severity": "warning", "node_id": nid, "message": "Text Inject has both Message Text and Random Variants empty."})
 
     # Edge compatibility
     sev_map = {
