@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { api, type ProviderRow } from '../../api/client';
 import { confirmDialog } from '../../store/useDialogStore';
+import { useToastStore } from '../../store/useToastStore';
 import { useI18n } from '../../i18n';
 
 const QUICK_PRESETS = [
@@ -252,7 +253,9 @@ const ModelSelectorField: React.FC<ModelSelectorFieldProps> = ({
 
 export const ProvidersPage: React.FC = () => {
   const { t } = useI18n();
+  const pushToast = useToastStore((s) => s.push);
   const [providers, setProviders] = useState<ProviderRow[]>([]);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [name, setName] = useState('');
   const [pluginType, setPluginType] = useState<'llm' | 'embedding'>('llm');
@@ -299,9 +302,23 @@ export const ProvidersPage: React.FC = () => {
   };
 
   const duplicateProvider = async (p: ProviderRow) => {
-    const res = await api.post<ProviderRow>(`/api/v1/providers/${p.id}/duplicate`);
-    await refresh();
-    openChangeModel(res.data);
+    if (duplicatingId) return;
+    setDuplicatingId(p.id);
+    try {
+      const res = await api.post<ProviderRow>(`/api/v1/providers/${p.id}/duplicate`);
+      await refresh();
+      openChangeModel(res.data);
+    } catch (err: any) {
+      const detail = err?.response?.data?.detail;
+      pushToast(
+        typeof detail === 'string'
+          ? `Could not duplicate provider: ${detail}`
+          : 'Could not duplicate provider (make sure openpipe-backend is updated to latest).',
+        'error',
+      );
+    } finally {
+      setDuplicatingId(null);
+    }
   };
 
   const saveModelChange = async (e: React.FormEvent) => {
@@ -404,11 +421,17 @@ export const ProvidersPage: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <button
+                    type="button"
+                    disabled={duplicatingId === p.id}
                     onClick={() => void duplicateProvider(p)}
-                    className="p-1.5 rounded-lg hover:bg-[#EAE4DA] text-[#6E6A63] hover:text-[#1E1D1B] transition-colors shrink-0"
+                    className="p-1.5 rounded-lg hover:bg-[#EAE4DA] disabled:opacity-50 text-[#6E6A63] hover:text-[#1E1D1B] transition-colors shrink-0"
                     title={t('providers.duplicate')}
                   >
-                    <Copy className="w-3.5 h-3.5" />
+                    {duplicatingId === p.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
                   </button>
                   <button
                     onClick={() => remove(p.id)}
