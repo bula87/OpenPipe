@@ -179,9 +179,12 @@ export const es: TranslationDict = {
   'providers.testConnection': 'Probar conexión',
   'providers.changeModel': 'Editar / Modelo',
   'providers.editModalTitle': 'Editar proveedor',
+  'providers.cloneModalTitle': 'Clonar proveedor',
   'providers.providerName': 'Nombre del proveedor',
+  'providers.capability': 'Capacidad',
   'providers.duplicate': 'Duplicar proveedor',
   'providers.saveChanges': 'Guardar cambios',
+  'providers.cloneConfirm': 'Clonar proveedor',
   'providers.empty': 'Aún no hay proveedores configurados.',
 
   // Knowledge Bases

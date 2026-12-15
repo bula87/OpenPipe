@@ -179,9 +179,12 @@ export const pl: TranslationDict = {
   'providers.testConnection': 'Testuj połączenie',
   'providers.changeModel': 'Edytuj / Model',
   'providers.editModalTitle': 'Edytuj dostawcę',
+  'providers.cloneModalTitle': 'Klonuj dostawcę',
   'providers.providerName': 'Nazwa dostawcy',
+  'providers.capability': 'Funkcja / typ',
   'providers.duplicate': 'Duplikuj dostawcę',
   'providers.saveChanges': 'Zapisz zmiany',
+  'providers.cloneConfirm': 'Klonuj dostawcę',
   'providers.empty': 'Nie skonfigurowano jeszcze żadnych dostawców.',
 
   // Knowledge Bases

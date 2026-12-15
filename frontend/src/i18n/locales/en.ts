@@ -177,9 +177,12 @@ export const en = {
   'providers.testConnection': 'Test Connection',
   'providers.changeModel': 'Edit / Model',
   'providers.editModalTitle': 'Edit Provider',
+  'providers.cloneModalTitle': 'Clone Provider',
   'providers.providerName': 'Provider Name',
+  'providers.capability': 'Capability',
   'providers.duplicate': 'Duplicate provider',
   'providers.saveChanges': 'Save Changes',
+  'providers.cloneConfirm': 'Clone Provider',
   'providers.empty': 'No providers configured yet.',
 
   // Knowledge Bases

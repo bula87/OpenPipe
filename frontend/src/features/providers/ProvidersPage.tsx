@@ -271,7 +271,6 @@ export const ProvidersPage: React.FC = () => {
   const { t } = useI18n();
   const pushToast = useToastStore((s) => s.push);
   const [providers, setProviders] = useState<ProviderRow[]>([]);
-  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [name, setName] = useState('');
   const [pluginType, setPluginType] = useState<ProviderCapability>('llm');
@@ -280,11 +279,17 @@ export const ProvidersPage: React.FC = () => {
   const [apiKey, setApiKey] = useState('');
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; message: string }>>({});
 
-  // Edit provider (name + model) modal state for existing providers
-  const [editingProvider, setEditingProvider] = useState<ProviderRow | null>(null);
+  // Unified Edit / Clone modal state (Clone is only persisted on submit — Cancel creates nothing)
+  const [providerModal, setProviderModal] = useState<{ mode: 'edit' | 'clone'; provider: ProviderRow } | null>(null);
   const [editName, setEditName] = useState('');
+  const [editPluginType, setEditPluginType] = useState<ProviderCapability>('llm');
   const [editModel, setEditModel] = useState('');
   const [savingModel, setSavingModel] = useState(false);
+
+  const normalizeCapability = (raw?: string): ProviderCapability => {
+    if (raw === 'embedding' || raw === 'stt' || raw === 'tts') return raw;
+    return 'llm';
+  };
 
   const canFetchCreateModels = baseUrl.trim().length > 0;
 
@@ -312,47 +317,52 @@ export const ProvidersPage: React.FC = () => {
   };
 
   const openChangeModel = (p: ProviderRow) => {
-    setEditingProvider(p);
+    setProviderModal({ mode: 'edit', provider: p });
     setEditName(p.name || '');
+    setEditPluginType(normalizeCapability(p.plugin_type));
     setEditModel(String(p.config?.model || ''));
   };
 
-  const duplicateProvider = async (p: ProviderRow) => {
-    if (duplicatingId) return;
-    setDuplicatingId(p.id);
+  const openCloneProvider = (p: ProviderRow) => {
+    setProviderModal({ mode: 'clone', provider: p });
+    setEditName(`${p.name || 'Provider'} (Copy)`);
+    setEditPluginType(normalizeCapability(p.plugin_type));
+    setEditModel(String(p.config?.model || ''));
+  };
+
+  const saveProviderModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!providerModal || !editName.trim() || !editModel.trim() || savingModel) return;
+    setSavingModel(true);
     try {
-      const res = await api.post<ProviderRow>(`/api/v1/providers/${p.id}/duplicate`);
+      const payload = {
+        name: editName.trim(),
+        plugin_type: editPluginType,
+        plugin_subtype: SUBTYPE_BY_TYPE[editPluginType] || 'openai_provider',
+        config: { model: editModel.trim() },
+      };
+      if (providerModal.mode === 'clone') {
+        await api.post(`/api/v1/providers/${providerModal.provider.id}/duplicate`, payload);
+      } else {
+        await api.put(`/api/v1/providers/${providerModal.provider.id}`, payload);
+        setTestResults((prev) => {
+          const next = { ...prev };
+          delete next[providerModal.provider.id];
+          return next;
+        });
+      }
+      setProviderModal(null);
       await refresh();
-      openChangeModel(res.data);
     } catch (err: any) {
       const detail = err?.response?.data?.detail;
       pushToast(
         typeof detail === 'string'
-          ? `Could not duplicate provider: ${detail}`
-          : 'Could not duplicate provider (make sure openpipe-backend is updated to latest).',
+          ? detail
+          : providerModal.mode === 'clone'
+            ? 'Could not clone provider.'
+            : 'Could not update provider.',
         'error',
       );
-    } finally {
-      setDuplicatingId(null);
-    }
-  };
-
-  const saveModelChange = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingProvider || !editName.trim() || !editModel.trim() || savingModel) return;
-    setSavingModel(true);
-    try {
-      await api.put(`/api/v1/providers/${editingProvider.id}`, {
-        name: editName.trim(),
-        config: { model: editModel.trim() },
-      });
-      setTestResults((prev) => {
-        const next = { ...prev };
-        delete next[editingProvider.id];
-        return next;
-      });
-      setEditingProvider(null);
-      await refresh();
     } finally {
       setSavingModel(false);
     }
@@ -446,16 +456,11 @@ export const ProvidersPage: React.FC = () => {
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
-                    disabled={duplicatingId === p.id}
-                    onClick={() => void duplicateProvider(p)}
-                    className="p-1.5 rounded-lg hover:bg-[#EAE4DA] disabled:opacity-50 text-[#6E6A63] hover:text-[#1E1D1B] transition-colors shrink-0"
+                    onClick={() => openCloneProvider(p)}
+                    className="p-1.5 rounded-lg hover:bg-[#EAE4DA] text-[#6E6A63] hover:text-[#1E1D1B] transition-colors shrink-0"
                     title={t('providers.duplicate')}
                   >
-                    {duplicatingId === p.id ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
+                    <Copy className="w-3.5 h-3.5" />
                   </button>
                   <button
                     onClick={() => remove(p.id)}
@@ -593,28 +598,30 @@ export const ProvidersPage: React.FC = () => {
         </div>
       )}
 
-      {/* Change Model Modal (Existing Provider) */}
-      {editingProvider && (
+      {/* Edit / Clone Provider Modal (everything editable except Base URL & API Key) */}
+      {providerModal && (
         <div className="fixed inset-0 z-50 bg-[#1E1D1B]/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4">
           <form
-            onSubmit={saveModelChange}
+            onSubmit={saveProviderModal}
             className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-[#EAE4DA] bg-white p-5 sm:p-6 space-y-4 shadow-[0_24px_60px_rgba(30,29,27,0.18)]"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-base font-bold text-[#1E1D1B] truncate">{t('providers.editModalTitle')}</h2>
+                  <h2 className="text-base font-bold text-[#1E1D1B] truncate">
+                    {providerModal.mode === 'clone' ? t('providers.cloneModalTitle') : t('providers.editModalTitle')}
+                  </h2>
                   <span className="px-2 py-0.5 rounded-full bg-[#F2EFE8] text-[10px] font-semibold uppercase tracking-wider text-[#6E6A63]">
-                    {editingProvider.plugin_type}
+                    {editPluginType}
                   </span>
                 </div>
                 <p className="text-xs text-[#6E6A63] mt-0.5 truncate">
-                  <span className="font-mono">{editingProvider.config?.base_url}</span>
+                  <span className="font-mono">{providerModal.provider.config?.base_url}</span>
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setEditingProvider(null)}
+                onClick={() => setProviderModal(null)}
                 className="p-1.5 rounded-full hover:bg-[#F2EFE8] text-[#6E6A63] shrink-0"
                 aria-label="Close"
               >
@@ -622,24 +629,39 @@ export const ProvidersPage: React.FC = () => {
               </button>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-[#54514B]">{t('providers.providerName')}</label>
-              <input
-                required
-                value={editName}
-                onChange={(e) => setEditName(e.target.value)}
-                placeholder="e.g. OpenAI GPT-4o"
-                className="w-full rounded-2xl border border-[#E5DFD5] bg-[#FAF8F4] focus:bg-white focus:border-[#F7945E] focus:outline-none px-3.5 py-2 text-sm text-[#1E1D1B]"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#54514B]">{t('providers.providerName')}</label>
+                <input
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  placeholder="e.g. OpenAI GPT-4o"
+                  className="w-full rounded-2xl border border-[#E5DFD5] bg-[#FAF8F4] focus:bg-white focus:border-[#F7945E] focus:outline-none px-3.5 py-2 text-sm text-[#1E1D1B]"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#54514B]">{t('providers.capability')}</label>
+                <select
+                  value={editPluginType}
+                  onChange={(e) => setEditPluginType(e.target.value as ProviderCapability)}
+                  className="w-full rounded-2xl border border-[#E5DFD5] bg-[#FAF8F4] focus:bg-white focus:border-[#F7945E] focus:outline-none px-3.5 py-2 text-sm text-[#1E1D1B]"
+                >
+                  <option value="llm">{t('providers.typeLlm')}</option>
+                  <option value="embedding">{t('providers.typeEmbedding')}</option>
+                  <option value="stt">{t('providers.typeStt')}</option>
+                  <option value="tts">{t('providers.typeTts')}</option>
+                </select>
+              </div>
             </div>
 
             <ModelSelectorField
               model={editModel}
               onChangeModel={setEditModel}
               canFetch={true}
-              resetKey={`edit:${editingProvider.id}`}
+              resetKey={`${providerModal.mode}:${providerModal.provider.id}`}
               onFetchModels={async () => {
-                const res = await api.post<FetchModelsResp>(`/api/v1/providers/${editingProvider.id}/fetch-models`);
+                const res = await api.post<FetchModelsResp>(`/api/v1/providers/${providerModal.provider.id}/fetch-models`);
                 return res.data;
               }}
             />
@@ -647,7 +669,7 @@ export const ProvidersPage: React.FC = () => {
             <div className="flex justify-end gap-2 pt-3 border-t border-[#F0EBE1]">
               <button
                 type="button"
-                onClick={() => setEditingProvider(null)}
+                onClick={() => setProviderModal(null)}
                 className="px-3.5 py-2 rounded-lg text-[13px] font-medium text-[#6E6A63] hover:bg-[#F2EFE8] transition-colors"
               >
                 {t('common.cancel')}
@@ -657,7 +679,11 @@ export const ProvidersPage: React.FC = () => {
                 disabled={!editName.trim() || !editModel.trim() || savingModel}
                 className="px-4 py-2 rounded-lg bg-[#21201E] hover:bg-[#353330] disabled:opacity-50 text-[13px] font-medium text-white shadow-sm transition-colors"
               >
-                {savingModel ? t('common.saving') : t('providers.saveChanges')}
+                {savingModel
+                  ? t('common.saving')
+                  : providerModal.mode === 'clone'
+                    ? t('providers.cloneConfirm')
+                    : t('providers.saveChanges')}
               </button>
             </div>
           </form>

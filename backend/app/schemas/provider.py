@@ -27,6 +27,15 @@ class ProviderCreate(BaseModel):
 
 class ProviderUpdate(BaseModel):
     name: Optional[str] = None
+    plugin_type: Optional[str] = None
+    plugin_subtype: Optional[str] = None
+    config: Optional[Dict[str, Any]] = None
+
+
+class ProviderDuplicate(BaseModel):
+    name: Optional[str] = None
+    plugin_type: Optional[str] = None
+    plugin_subtype: Optional[str] = None
     config: Optional[Dict[str, Any]] = None
 
 

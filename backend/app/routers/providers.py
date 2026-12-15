@@ -5,10 +5,10 @@ import io
 import time
 import uuid
 import wave
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +19,7 @@ from app.schemas.provider import (
     FetchModelsRequest,
     FetchModelsResponse,
     ProviderCreate,
+    ProviderDuplicate,
     ProviderRead,
     ProviderUpdate,
 )
@@ -26,6 +27,13 @@ from app.schemas.provider import (
 router = APIRouter(prefix="/api/v1/providers", tags=["providers"])
 
 _MASK = "••••••••"
+
+_SUBTYPE_BY_TYPE: Dict[str, str] = {
+    "llm": "openai_provider",
+    "embedding": "openai_embeddings_provider",
+    "stt": "openai_stt_provider",
+    "tts": "openai_tts_provider",
+}
 
 
 def _redact_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
@@ -227,6 +235,15 @@ async def update_provider(provider_id: str, body: ProviderUpdate, db: AsyncSessi
         raise HTTPException(status_code=404, detail="Provider not found")
     if body.name is not None:
         p.name = body.name.strip()
+    if body.plugin_type is not None and body.plugin_type.strip():
+        next_type = body.plugin_type.strip()
+        p.plugin_type = next_type
+        if body.plugin_subtype and body.plugin_subtype.strip():
+            p.plugin_subtype = body.plugin_subtype.strip()
+        elif next_type in _SUBTYPE_BY_TYPE:
+            p.plugin_subtype = _SUBTYPE_BY_TYPE[next_type]
+    elif body.plugin_subtype is not None and body.plugin_subtype.strip():
+        p.plugin_subtype = body.plugin_subtype.strip()
     if body.config is not None:
         p.config = _merge_redacted_update(p.config or {}, body.config)
     await db.commit()
@@ -235,16 +252,36 @@ async def update_provider(provider_id: str, body: ProviderUpdate, db: AsyncSessi
 
 
 @router.post("/{provider_id}/duplicate", response_model=ProviderRead, status_code=status.HTTP_201_CREATED)
-async def duplicate_provider(provider_id: str, db: AsyncSession = Depends(get_async_db)):
+async def duplicate_provider(
+    provider_id: str,
+    body: Optional[ProviderDuplicate] = Body(default=None),
+    db: AsyncSession = Depends(get_async_db),
+):
     p = (await db.execute(select(Provider).where(Provider.id == provider_id))).scalar_one_or_none()
     if p is None:
         raise HTTPException(status_code=404, detail="Provider not found")
+
+    next_name = (body.name.strip() if (body and body.name and body.name.strip()) else f"{p.name} (Copy)")
+    next_type = (body.plugin_type.strip() if (body and body.plugin_type and body.plugin_type.strip()) else p.plugin_type)
+    if body and body.plugin_subtype and body.plugin_subtype.strip():
+        next_subtype = body.plugin_subtype.strip()
+    elif next_type != p.plugin_type and next_type in _SUBTYPE_BY_TYPE:
+        next_subtype = _SUBTYPE_BY_TYPE[next_type]
+    else:
+        next_subtype = p.plugin_subtype
+
+    # Preserve source base_url and encrypted api_key; apply any non-credential config overrides (e.g. model)
+    merged_cfg = dict(p.config or {})
+    if body and body.config:
+        safe_overrides = {k: v for k, v in body.config.items() if k not in ("base_url", "api_key")}
+        merged_cfg.update(safe_overrides)
+
     dup = Provider(
         id=str(uuid.uuid4()),
-        name=f"{p.name} (Copy)",
-        plugin_type=p.plugin_type,
-        plugin_subtype=p.plugin_subtype,
-        config=dict(p.config or {}),
+        name=next_name,
+        plugin_type=next_type,
+        plugin_subtype=next_subtype,
+        config=merged_cfg,
     )
     db.add(dup)
     await db.commit()

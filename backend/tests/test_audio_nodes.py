@@ -304,3 +304,55 @@ def test_voice_assistant_end_to_end_multimodal_and_standalone_audio_apis(client,
     assert r_sp.status_code == 200, r_sp.text
     assert r_sp.headers["content-type"].startswith("audio/mpeg")
     assert r_sp.content == fake_mp3
+
+
+def test_provider_clone_with_overrides_and_edit_capability(client):
+    """Cloning applies chosen name/capability/model while preserving source base_url & api_key;
+    editing allows changing name, capability (auto-updating subtype), and model.
+    """
+    src = client.post(
+        "/api/v1/providers",
+        json={
+            "name": "AIVoice STT",
+            "plugin_type": "stt",
+            "plugin_subtype": "openai_stt_provider",
+            "config": {"base_url": "http://aivoice.local/v1", "model": "whisper/large-v3-turbo", "api_key": "secret-123"},
+        },
+    ).json()
+
+    # Clone STT provider into a TTS provider with custom name & model (base_url & api_key stay from source)
+    cloned = client.post(
+        f"/api/v1/providers/{src['id']}/duplicate",
+        json={
+            "name": "AIVoice TTS PL",
+            "plugin_type": "tts",
+            "config": {"model": "piper/pl_PL-gosia-medium", "base_url": "http://ignored.local/v1", "api_key": "ignored"},
+        },
+    )
+    assert cloned.status_code == 201, cloned.text
+    c_body = cloned.json()
+    assert c_body["name"] == "AIVoice TTS PL"
+    assert c_body["plugin_type"] == "tts"
+    assert c_body["plugin_subtype"] == "openai_tts_provider"
+    assert c_body["config"]["model"] == "piper/pl_PL-gosia-medium"
+    assert c_body["config"]["base_url"] == "http://aivoice.local/v1"
+    assert c_body["config"]["api_key"] == "••••••••"
+
+    # Edit capability + name + model on existing provider
+    updated = client.put(
+        f"/api/v1/providers/{c_body['id']}",
+        json={
+            "name": "AIVoice Embeddings",
+            "plugin_type": "embedding",
+            "config": {"model": "nomic-embed-text"},
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    u_body = updated.json()
+    assert u_body["name"] == "AIVoice Embeddings"
+    assert u_body["plugin_type"] == "embedding"
+    assert u_body["plugin_subtype"] == "openai_embeddings_provider"
+    assert u_body["config"]["model"] == "nomic-embed-text"
+    assert u_body["config"]["base_url"] == "http://aivoice.local/v1"
+    assert u_body["config"]["api_key"] == "••••••••"
+
