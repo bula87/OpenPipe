@@ -116,6 +116,7 @@ export const es: TranslationDict = {
   'chat.savedChats': 'Chats guardados',
   'chat.clearChat': 'Limpiar chat',
   'chat.inputPlaceholder': 'Escribe un mensaje a {{model}}…',
+  'chat.inputPlaceholderShort': 'Mensaje…',
   'chat.send': 'Enviar',
   'chat.thinking': 'Pensando…',
   'chat.recordVoice': 'Grabar mensaje de voz',

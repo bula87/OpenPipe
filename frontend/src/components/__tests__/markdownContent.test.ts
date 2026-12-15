@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import React from 'react';
-import { renderInlineMarkdown } from '../MarkdownContent';
+import { renderInlineMarkdown, stripInlineLangTags } from '../MarkdownContent';
 
 function flattenText(nodes: React.ReactNode): string {
   if (typeof nodes === 'string' || typeof nodes === 'number') return String(nodes);
@@ -23,5 +23,14 @@ describe('renderInlineMarkdown', () => {
   it('handles ***bold italic*** cleanly', () => {
     const out = renderInlineMarkdown('Use ***por favor*** to be polite.', 't3');
     expect(flattenText(out)).toBe('Use por favor to be polite.');
+  });
+
+  it('strips inline multilingual TTS language tags cleanly without touching visible text', () => {
+    expect(stripInlineLangTags('Cześć! <es>Hola, me llamo Sofia.</es> Zaczynamy!')).toBe(
+      'Cześć! Hola, me llamo Sofia. Zaczynamy!',
+    );
+    expect(stripInlineLangTags('Try <lang:es>**¿Qué tal?**</lang> and <en>Good morning</en>.')).toBe(
+      'Try **¿Qué tal?** and Good morning.',
+    );
   });
 });

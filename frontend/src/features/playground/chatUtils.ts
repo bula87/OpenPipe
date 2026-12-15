@@ -97,6 +97,7 @@ export function formatMessageTimestamp(iso?: string | null): string {
 
 export function stripPreviewMarkdown(text: string): string {
   return text
+    .replace(/<\/?(?:lang(?::[a-z]{2})?|(?:en|pl|es|de|fr|it|pt|ru|ja|ko|zh))>/gi, '')
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/#{1,6}\s+/g, '')
     .replace(/(\*\*|__|~~|`)/g, '')

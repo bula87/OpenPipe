@@ -291,6 +291,17 @@ export const Layout: React.FC = () => {
               </NavLink>
             ))}
           </nav>
+          {canInstall && (
+            <button
+              type="button"
+              onClick={install}
+              title={t('nav.installApp')}
+              aria-label={t('nav.installApp')}
+              className="w-9 h-9 rounded-2xl bg-[#21201E] hover:bg-[#32302D] text-[#F7945E] flex items-center justify-center shadow-card transition-colors cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setPwdModalOpen(true)}
@@ -314,30 +325,29 @@ export const Layout: React.FC = () => {
 
       {/* Mobile Standard Top Bar (non-chat routes) */}
       {!isMobileImmersiveChat && (
-        <header className="md:hidden shrink-0 h-13 px-4 py-2.5 bg-[#F7F5F0] border-b border-[#EAE4DA] flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
+        <header className="md:hidden shrink-0 h-13 px-3.5 py-2.5 bg-[#F7F5F0] border-b border-[#EAE4DA] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <img
               src="/icon.svg?v=2"
               alt="OpenPipe"
               className="w-8 h-8 rounded-xl shadow-sm shrink-0"
             />
-            <span className="text-sm font-bold tracking-tight text-[#1E1D1B]">OpenPipe</span>
+            <span className="text-sm font-bold tracking-tight text-[#1E1D1B] truncate">OpenPipe</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             {canInstall && (
               <button
                 type="button"
                 onClick={install}
                 title={t('nav.installApp')}
                 aria-label={t('nav.installApp')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#21201E] text-[#F7945E] text-[11px] font-bold shadow-card"
+                className="w-8 h-8 rounded-xl bg-[#21201E] hover:bg-[#32302D] text-[#F7945E] flex items-center justify-center shadow-card transition-colors shrink-0"
               >
-                <Download className="w-3 h-3" />
-                <span>{t('nav.installApp')}</span>
+                <Download className="w-3.5 h-3.5" />
               </button>
             )}
             <LanguageSwitcher compact />
-            <code className="text-[11px] text-[#E57A42] bg-white border border-[#EAE4DA] px-2.5 py-1 rounded-full font-semibold shadow-card">
+            <code className="text-[11px] text-[#E57A42] bg-white border border-[#EAE4DA] px-2 py-1 rounded-full font-semibold shadow-card">
               /v1
             </code>
             <button
@@ -345,7 +355,7 @@ export const Layout: React.FC = () => {
               onClick={() => setPwdModalOpen(true)}
               title={t('auth.changePassword')}
               aria-label={t('auth.changePassword')}
-              className="w-8 h-8 rounded-xl border border-[#EAE4DA] bg-white text-[#6E6A63] hover:text-[#E57A42] flex items-center justify-center shadow-card"
+              className="w-8 h-8 rounded-xl border border-[#EAE4DA] bg-white text-[#6E6A63] hover:text-[#E57A42] flex items-center justify-center shadow-card shrink-0"
             >
               <Lock className="w-3.5 h-3.5" />
             </button>
@@ -354,7 +364,7 @@ export const Layout: React.FC = () => {
               onClick={handleSignOut}
               title={t('nav.signOut')}
               aria-label={t('nav.signOut')}
-              className="w-8 h-8 rounded-xl border border-[#EAE4DA] bg-white text-[#6E6A63] hover:text-[#E57A42] flex items-center justify-center shadow-card"
+              className="w-8 h-8 rounded-xl border border-[#EAE4DA] bg-white text-[#6E6A63] hover:text-[#E57A42] flex items-center justify-center shadow-card shrink-0"
             >
               <LogOut className="w-3.5 h-3.5" />
             </button>

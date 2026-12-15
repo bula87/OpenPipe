@@ -114,6 +114,7 @@ export const en = {
   'chat.savedChats': 'Saved Chats',
   'chat.clearChat': 'Clear chat',
   'chat.inputPlaceholder': 'Message {{model}}…',
+  'chat.inputPlaceholderShort': 'Message…',
   'chat.send': 'Send',
   'chat.thinking': 'Thinking…',
   'chat.recordVoice': 'Record voice message',

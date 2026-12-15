@@ -96,8 +96,14 @@ function parseTableRow(line: string): string[] {
   return trimmed.split('|').map((cell) => cell.trim());
 }
 
+const INLINE_LANG_TAG_RE = /<\/?(?:lang(?::[a-z]{2})?|(?:en|pl|es|de|fr|it|pt|ru|ja|ko|zh))>/gi;
+
+export function stripInlineLangTags(text: string): string {
+  return (text || '').replace(INLINE_LANG_TAG_RE, '');
+}
+
 export const MarkdownContent: React.FC<MarkdownContentProps> = ({ content }) => {
-  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  const lines = stripInlineLangTags(content).replace(/\r\n/g, '\n').split('\n');
   const blocks: React.ReactNode[] = [];
   let i = 0;
   let bKey = 0;

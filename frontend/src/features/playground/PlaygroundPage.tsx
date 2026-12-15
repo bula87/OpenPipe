@@ -105,6 +105,7 @@ export const PlaygroundPage: React.FC = () => {
 
   const endRef = useRef<HTMLDivElement | null>(null);
   const rightPaneRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const lastSyncedSignatureRef = useRef<string>('');
   const tsTimerRef = useRef<number | null>(null);
   const recordingCancelledRef = useRef(false);
@@ -160,6 +161,20 @@ export const PlaygroundPage: React.FC = () => {
       if (tsTimerRef.current) window.clearTimeout(tsTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    if (!input) {
+      el.style.height = '';
+      el.style.overflowY = 'hidden';
+      return;
+    }
+    el.style.height = 'auto';
+    const nextHeight = Math.min(el.scrollHeight, 128);
+    el.style.height = `${nextHeight}px`;
+    el.style.overflowY = el.scrollHeight > 128 ? 'auto' : 'hidden';
+  }, [input]);
 
   useEffect(() => {
     if (!recording) {
@@ -1339,7 +1354,7 @@ export const PlaygroundPage: React.FC = () => {
 
         {/* Warm Editorial Pill Composer */}
         {activeSession && (
-          <form onSubmit={sendMessage} className="p-3 sm:p-4 bg-[#F7F5F0] border-t border-[#EAE4DA] flex items-end gap-2 shrink-0">
+          <form onSubmit={sendMessage} className="p-2.5 sm:p-4 bg-[#F7F5F0] border-t border-[#EAE4DA] flex items-end gap-1.5 sm:gap-2 shrink-0">
             <input
               ref={audioFileInputRef}
               type="file"
@@ -1354,7 +1369,7 @@ export const PlaygroundPage: React.FC = () => {
                   disabled={!activeModelSlug || sending}
                   onClick={() => void handleToggleRecording()}
                   title={recording ? t('chat.stopRecording') : t('chat.recordVoice')}
-                  className={`p-2.5 min-h-[44px] min-w-[44px] rounded-full border flex items-center justify-center shrink-0 shadow-card transition-colors ${
+                  className={`h-10 w-10 sm:h-11 sm:w-11 rounded-full border flex items-center justify-center shrink-0 shadow-card transition-colors ${
                     recording
                       ? 'border-rose-500 bg-rose-500 text-white animate-pulse'
                       : 'border-[#EAE4DA] bg-white hover:border-[#F7945E] text-[#5C5852] hover:text-[#D4622A]'
@@ -1368,7 +1383,7 @@ export const PlaygroundPage: React.FC = () => {
                     onClick={handleCancelRecording}
                     title={t('chat.cancelRecording')}
                     aria-label={t('chat.cancelRecording')}
-                    className="p-2.5 min-h-[44px] min-w-[44px] rounded-full border border-[#EAE4DA] bg-white hover:border-rose-400 text-[#6E6A63] hover:text-rose-600 flex items-center justify-center shrink-0 shadow-card transition-colors"
+                    className="h-10 w-10 sm:h-11 sm:w-11 rounded-full border border-[#EAE4DA] bg-white hover:border-rose-400 text-[#6E6A63] hover:text-rose-600 flex items-center justify-center shrink-0 shadow-card transition-colors"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -1381,13 +1396,13 @@ export const PlaygroundPage: React.FC = () => {
                 disabled={!activeModelSlug || sending}
                 onClick={() => audioFileInputRef.current?.click()}
                 title={t('chat.uploadAudio')}
-                className="p-2.5 min-h-[44px] min-w-[44px] rounded-full border border-[#EAE4DA] bg-white hover:border-[#F7945E] text-[#5C5852] hover:text-[#D4622A] disabled:opacity-40 flex items-center justify-center shrink-0 shadow-card transition-colors"
+                className="h-10 w-10 sm:h-11 sm:w-11 rounded-full border border-[#EAE4DA] bg-white hover:border-[#F7945E] text-[#5C5852] hover:text-[#D4622A] disabled:opacity-40 flex items-center justify-center shrink-0 shadow-card transition-colors"
               >
                 <Paperclip className="w-4 h-4" />
               </button>
             )}
             {recording ? (
-              <div className="flex-1 min-w-0 min-h-[44px] rounded-2xl border border-rose-200 bg-rose-50/70 px-4 py-2.5 flex items-center justify-between gap-2 text-sm text-rose-700 font-medium shadow-card">
+              <div className="flex-1 min-w-0 h-10 sm:h-11 rounded-2xl border border-rose-200 bg-rose-50/70 px-3.5 flex items-center justify-between gap-2 text-sm text-rose-700 font-medium shadow-card">
                 <span className="inline-flex items-center gap-2 truncate">
                   <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse shrink-0" />
                   <span className="truncate">{t('chat.recordingNow')}</span>
@@ -1398,6 +1413,7 @@ export const PlaygroundPage: React.FC = () => {
               </div>
             ) : (
               <textarea
+                ref={textareaRef}
                 rows={1}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
@@ -1407,15 +1423,16 @@ export const PlaygroundPage: React.FC = () => {
                     void sendMessage(e);
                   }
                 }}
-                placeholder={t('chat.inputPlaceholder', { model: activeModelSlug })}
+                placeholder={t('chat.inputPlaceholderShort')}
+                aria-label={t('chat.inputPlaceholder', { model: activeModelSlug })}
                 disabled={!activeModelSlug || sending}
-                className="flex-1 min-w-0 max-h-32 rounded-2xl border border-[#EAE4DA] bg-white px-4 py-2.5 text-sm text-[#1E1D1B] placeholder:text-[#9A948A] shadow-card focus:border-[#F7945E] focus:outline-none resize-none"
+                className="flex-1 min-w-0 min-h-[40px] sm:min-h-[44px] max-h-32 rounded-2xl border border-[#EAE4DA] bg-white px-3.5 py-2 sm:py-2.5 text-sm leading-[22px] text-[#1E1D1B] placeholder:text-[#9A948A] placeholder:whitespace-nowrap placeholder:overflow-hidden placeholder:text-ellipsis shadow-card focus:border-[#F7945E] focus:outline-none resize-none overflow-hidden"
               />
             )}
             <button
               type="submit"
               disabled={!activeModelSlug || !input.trim() || sending || recording}
-              className="px-4 py-2.5 min-h-[44px] rounded-full bg-[#21201E] hover:bg-[#353330] disabled:opacity-40 text-white flex items-center gap-1.5 text-sm font-semibold shrink-0 shadow-card transition-colors"
+              className="h-10 w-10 sm:w-auto sm:h-11 sm:px-4 rounded-full bg-[#21201E] hover:bg-[#353330] disabled:opacity-40 text-white flex items-center justify-center gap-1.5 text-sm font-semibold shrink-0 shadow-card transition-colors"
             >
               <Send className="w-4 h-4 text-[#F7945E]" />
               <span className="hidden sm:inline">{t('chat.send')}</span>

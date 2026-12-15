@@ -11,6 +11,9 @@ describe('chatUtils', () => {
   it('strips markdown formatting for clean session previews', () => {
     expect(stripPreviewMarkdown('## **Hola** `amigo` — *bienvenido*')).toBe('Hola amigo — bienvenido');
     expect(stripPreviewMarkdown('```js\nconst x = 1;\n```\nHello world')).toBe('Hello world');
+    expect(stripPreviewMarkdown('Cześć! <es>Hola, ¿qué tal?</es> <lang:en>Welcome</lang>')).toBe(
+      'Cześć! Hola, ¿qué tal? Welcome',
+    );
   });
 
   it('parses OpenAI SSE data lines, audio deltas, openpipe_event, and [DONE]', () => {
