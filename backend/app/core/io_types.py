@@ -8,6 +8,7 @@ from enum import Enum
 class IOType(str, Enum):
     TEXT = "text"
     IMAGE = "image"
+    AUDIO = "audio"
     ANY = "any"
 
 

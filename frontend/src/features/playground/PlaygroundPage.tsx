@@ -7,9 +7,12 @@ import {
   Maximize2,
   MessageSquare,
   MessageSquarePlus,
+  Mic,
   PanelLeft,
+  Paperclip,
   Send,
   Sparkles,
+  Square,
   Trash2,
   TrendingUp,
 } from 'lucide-react';
@@ -30,7 +33,12 @@ import { SessionSelectionView } from './SessionSelectionView';
 import { UserSettingsCard, type UserSettingsApiResponse } from './UserSettingsCard';
 import { confirmDialog } from '../../store/useDialogStore';
 import { useI18n } from '../../i18n';
-import { type ChatMsg, parseOpenAISseLine } from './chatUtils';
+import {
+  type ChatAudioPayload,
+  type ChatMsg,
+  audioPayloadToDataUrl,
+  parseOpenAISseLine,
+} from './chatUtils';
 
 export { parseOpenAISseLine };
 
@@ -69,6 +77,15 @@ export const PlaygroundPage: React.FC = () => {
   const endRef = useRef<HTMLDivElement | null>(null);
   const rightPaneRef = useRef<HTMLDivElement | null>(null);
   const lastSyncedSignatureRef = useRef<string>('');
+  const audioFileInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const [recording, setRecording] = useState(false);
+
+  const canRecordAudio =
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
+    typeof MediaRecorder !== 'undefined';
 
   const activeSession = sessions.find((s) => s.id === activeSessionId) || null;
   const activeModelSlug = activeSession?.model_slug || '';
@@ -188,6 +205,7 @@ export const PlaygroundPage: React.FC = () => {
             content: m.content,
             runId: m.run_id || undefined,
             examResult: (m.metadata_json?.exam_result as ExamResult | undefined) || null,
+            audio: (m.metadata_json?.audio as ChatAudioPayload | undefined) || null,
           })),
         );
         const lastRun = [...msgList].reverse().find((m) => m.run_id)?.run_id || undefined;
@@ -374,20 +392,32 @@ export const PlaygroundPage: React.FC = () => {
     if (activePipelineId) await fetchRuntimeInspector(activePipelineId, activeSessionId);
   };
 
-  const dispatchTurn = async (userText: string, displayUserText?: string) => {
-    if (!userText.trim() || !activeSessionId || !activeModelSlug || sending || serverGenerating) return;
+  const dispatchTurn = async (
+    userText: string,
+    displayUserText?: string,
+    inputAudio?: { data: string; format: string },
+  ) => {
+    if ((!userText.trim() && !inputAudio) || !activeSessionId || !activeModelSlug || sending || serverGenerating) return;
 
     const sid = activeSessionId;
     const pid = activePipelineId;
-    const cleanUserDisplay = displayUserText || userText;
+    const cleanUserDisplay = displayUserText || userText || '🎤 Voice message';
     const visibleHistory: ChatMsg[] = [...messages, { role: 'user', content: cleanUserDisplay }];
+    const latestContent: any = inputAudio
+      ? [
+          ...(userText.trim() ? [{ type: 'text', text: userText.trim() }] : []),
+          { type: 'input_audio', input_audio: inputAudio },
+        ]
+      : userText;
     const apiHistory = [
       ...messages.map((m) => ({ role: m.role, content: m.content })),
-      { role: 'user', content: userText },
+      { role: 'user', content: latestContent },
     ];
     setMessages([...visibleHistory, { role: 'assistant', content: '' }]);
     setSendingLabel(
-      userText.includes('[OPENPIPE_EXAM_SUBMISSION]')
+      inputAudio
+        ? t('chat.processingVoice')
+        : userText.includes('[OPENPIPE_EXAM_SUBMISSION]')
         ? 'Grading your answers & updating your plan…'
         : /\b(welcome placement test|exercises|test me|take the exam)\b/i.test(userText)
         ? 'Preparing your interactive quiz…'
@@ -397,6 +427,7 @@ export const PlaygroundPage: React.FC = () => {
     setMobileTab('chat');
 
     let finalAssistantText = '';
+    let finalAssistantAudio: ChatAudioPayload | null = null;
     let runId = '';
 
     try {
@@ -412,6 +443,7 @@ export const PlaygroundPage: React.FC = () => {
           model: activeModelSlug,
           user: sid,
           stream: true,
+          modalities: ['text', 'audio'],
           messages: apiHistory,
           openpipe_display_user_content: cleanUserDisplay,
         }),
@@ -442,7 +474,15 @@ export const PlaygroundPage: React.FC = () => {
             const parsed = parseOpenAISseLine(line);
             if (parsed.delta) {
               acc += parsed.delta;
-              setMessages([...visibleHistory, { role: 'assistant', content: acc, runId }]);
+            }
+            if (parsed.audio) {
+              finalAssistantAudio = parsed.audio;
+            }
+            if (parsed.delta || parsed.audio) {
+              setMessages([
+                ...visibleHistory,
+                { role: 'assistant', content: acc, runId, audio: finalAssistantAudio },
+              ]);
             }
           }
         }
@@ -450,7 +490,11 @@ export const PlaygroundPage: React.FC = () => {
       } else {
         const data = await resp.json();
         finalAssistantText = data?.choices?.[0]?.message?.content || '';
-        setMessages([...visibleHistory, { role: 'assistant', content: finalAssistantText, runId }]);
+        finalAssistantAudio = (data?.choices?.[0]?.message?.audio as ChatAudioPayload | undefined) || null;
+        setMessages([
+          ...visibleHistory,
+          { role: 'assistant', content: finalAssistantText, runId, audio: finalAssistantAudio },
+        ]);
       }
 
       // Fetch updated trace & progression state immediately
@@ -469,7 +513,13 @@ export const PlaygroundPage: React.FC = () => {
       if (gradedExamResult) {
         setMessages([
           ...visibleHistory,
-          { role: 'assistant', content: finalAssistantText, runId, examResult: gradedExamResult },
+          {
+            role: 'assistant',
+            content: finalAssistantText,
+            runId,
+            examResult: gradedExamResult,
+            audio: finalAssistantAudio,
+          },
         ]);
       }
 
@@ -498,6 +548,66 @@ export const PlaygroundPage: React.FC = () => {
     const text = input.trim();
     setInput('');
     await dispatchTurn(text);
+  };
+
+  const blobToBase64 = (blob: Blob): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const res = String(reader.result || '');
+        const idx = res.indexOf(',');
+        resolve(idx >= 0 ? res.slice(idx + 1) : res);
+      };
+      reader.onerror = () => reject(new Error('Failed to read audio'));
+      reader.readAsDataURL(blob);
+    });
+
+  const handleToggleRecording = async () => {
+    if (recording && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setRecording(false);
+      return;
+    }
+    if (!canRecordAudio || !activeSessionId || !activeModelSlug || sending) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : '';
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      recordedChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((tr) => tr.stop());
+        const blob = new Blob(recordedChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        if (blob.size < 100) return;
+        const b64 = await blobToBase64(blob);
+        const fmt = (recorder.mimeType || '').includes('ogg') ? 'ogg' : 'webm';
+        const note = input.trim();
+        setInput('');
+        await dispatchTurn(note, note ? `🎤 ${note}` : '🎤 Voice message', { data: b64, format: fmt });
+      };
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+    } catch {
+      setRecording(false);
+    }
+  };
+
+  const handleAudioFilePicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !activeSessionId || !activeModelSlug || sending) return;
+    const b64 = await blobToBase64(file);
+    const ext = file.name.split('.').pop()?.toLowerCase() || 'wav';
+    const note = input.trim();
+    setInput('');
+    await dispatchTurn(note, note ? `🎤 ${file.name} — ${note}` : `🎤 ${file.name}`, { data: b64, format: ext });
   };
 
   const handleSaveUserSettings = async (nextSettings: Record<string, any>) => {
@@ -838,16 +948,28 @@ export const PlaygroundPage: React.FC = () => {
                       }`}
                     >
                       {m.role === 'assistant' ? (
-                        m.content ? (
-                          <MarkdownContent content={m.content} />
-                        ) : sending && idx === messages.length - 1 ? (
-                          <span className="inline-flex items-center gap-2 text-xs font-medium text-[#7A746B]">
-                            <span className="w-2 h-2 rounded-full bg-[#F7945E] animate-pulse" />
-                            {sendingLabel}
-                          </span>
-                        ) : (
-                          ''
-                        )
+                        <div className="space-y-2.5">
+                          {m.content ? (
+                            <MarkdownContent content={m.content} />
+                          ) : sending && idx === messages.length - 1 ? (
+                            <span className="inline-flex items-center gap-2 text-xs font-medium text-[#7A746B]">
+                              <span className="w-2 h-2 rounded-full bg-[#F7945E] animate-pulse" />
+                              {sendingLabel}
+                            </span>
+                          ) : (
+                            ''
+                          )}
+                          {audioPayloadToDataUrl(m.audio) && (
+                            <div onClick={(e) => e.stopPropagation()} className="pt-1">
+                              <audio
+                                controls
+                                preload="metadata"
+                                src={audioPayloadToDataUrl(m.audio) || undefined}
+                                className="h-9 w-full min-w-[220px] max-w-sm"
+                              />
+                            </div>
+                          )}
+                        </div>
                       ) : (
                         m.content
                       )}
@@ -910,6 +1032,37 @@ export const PlaygroundPage: React.FC = () => {
         {/* Warm Editorial Pill Composer */}
         {activeSession && (
           <form onSubmit={sendMessage} className="p-3 sm:p-4 bg-[#F7F5F0] border-t border-[#EAE4DA] flex items-end gap-2 shrink-0">
+            <input
+              ref={audioFileInputRef}
+              type="file"
+              accept="audio/*,.wav,.mp3,.ogg,.webm,.flac,.m4a"
+              className="hidden"
+              onChange={(e) => void handleAudioFilePicked(e)}
+            />
+            {canRecordAudio && (
+              <button
+                type="button"
+                disabled={!activeModelSlug || sending}
+                onClick={() => void handleToggleRecording()}
+                title={recording ? t('chat.stopRecording') : t('chat.recordVoice')}
+                className={`p-2.5 min-h-[44px] min-w-[44px] rounded-full border flex items-center justify-center shrink-0 shadow-card transition-colors ${
+                  recording
+                    ? 'border-rose-500 bg-rose-500 text-white animate-pulse'
+                    : 'border-[#EAE4DA] bg-white hover:border-[#F7945E] text-[#5C5852] hover:text-[#D4622A]'
+                } disabled:opacity-40`}
+              >
+                {recording ? <Square className="w-4 h-4 fill-current" /> : <Mic className="w-4 h-4" />}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={!activeModelSlug || sending || recording}
+              onClick={() => audioFileInputRef.current?.click()}
+              title={t('chat.uploadAudio')}
+              className="p-2.5 min-h-[44px] min-w-[44px] rounded-full border border-[#EAE4DA] bg-white hover:border-[#F7945E] text-[#5C5852] hover:text-[#D4622A] disabled:opacity-40 flex items-center justify-center shrink-0 shadow-card transition-colors"
+            >
+              <Paperclip className="w-4 h-4" />
+            </button>
             <textarea
               rows={1}
               value={input}
@@ -920,13 +1073,13 @@ export const PlaygroundPage: React.FC = () => {
                   void sendMessage(e);
                 }
               }}
-              placeholder={t('chat.inputPlaceholder', { model: activeModelSlug })}
-              disabled={!activeModelSlug || sending}
+              placeholder={recording ? t('chat.recordingNow') : t('chat.inputPlaceholder', { model: activeModelSlug })}
+              disabled={!activeModelSlug || sending || recording}
               className="flex-1 min-w-0 max-h-32 rounded-2xl border border-[#EAE4DA] bg-white px-4 py-2.5 text-sm text-[#1E1D1B] placeholder:text-[#9A948A] shadow-card focus:border-[#F7945E] focus:outline-none resize-none"
             />
             <button
               type="submit"
-              disabled={!activeModelSlug || !input.trim() || sending}
+              disabled={!activeModelSlug || !input.trim() || sending || recording}
               className="px-4 py-2.5 min-h-[44px] rounded-full bg-[#21201E] hover:bg-[#353330] disabled:opacity-40 text-white flex items-center gap-1.5 text-sm font-semibold shrink-0 shadow-card transition-colors"
             >
               <Send className="w-4 h-4 text-[#F7945E]" />

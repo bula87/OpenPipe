@@ -479,6 +479,103 @@ TEMPLATES: List[Dict[str, Any]] = [
         },
     },
     {
+        "id": "voice_assistant",
+        "name": "Voice Assistant (DIY Alexa: STT → LLM → TTS)",
+        "description": (
+            "Full end-to-end audio pipeline: transcribes incoming voice via AIVoice/Whisper STT, "
+            "keeps conversation memory, generates a concise spoken reply with an LLM, and synthesizes "
+            "audio via AIVoice/Piper TTS. Works with both voice (input_audio) and plain text."
+        ),
+        "default_slug": "voice-assistant",
+        "dag_json": {
+            "nodes": [
+                _node(
+                    "n_in", "openai_api_ingress", "edge_ingress", 40, 200,
+                    model_slug="voice-assistant",
+                    description="Audio-capable voice assistant (accepts input_audio or text, returns text + audio).",
+                    history_mode="auto",
+                ),
+                _node(
+                    "n_stt", "universal_stt", "middle", 280, 200,
+                    task="transcribe",
+                    language="auto",
+                    passthrough_text=True,
+                ),
+                _node(
+                    "n_persona", "persona", "middle", 520, 110,
+                    character_definition=(
+                        "You are a fast, helpful home voice assistant. Reply concisely in 1–3 natural spoken "
+                        "sentences without markdown, bullet points, or emojis, matching the user's language."
+                    ),
+                ),
+                _node("n_wm", "working_memory", "middle", 520, 270, memory_scope="session_isolated", guaranteed_pairs=5),
+                _node(
+                    "n_llm", "universal_llm", "middle", 780, 200,
+                    system_prompt=GENERAL_ASSISTANT_PROMPT,
+                    streaming=False,
+                    temperature=0.6,
+                ),
+                _node(
+                    "n_tts", "universal_tts", "middle", 1040, 200,
+                    response_format="mp3",
+                    speed=1.0,
+                    strip_markdown=True,
+                    tts_trigger="always",
+                ),
+                _node("n_out", "openai_api_egress", "edge_egress", 1300, 200, include_usage=True),
+            ],
+            "edges": [
+                _edge("e1", "n_in", "text_output", "n_stt", "audio_input"),
+                _edge("e2", "n_stt", "text_output", "n_persona", "text_input"),
+                _edge("e3", "n_persona", "text_output", "n_wm", "retrieval_input"),
+                _edge("e4", "n_wm", "retrieval_output", "n_llm", "text_input"),
+                _edge("e5", "n_llm", "text_output", "n_tts", "text_input"),
+                _edge("e6", "n_tts", "audio_output", "n_out", "text_input"),
+                _edge("e7", "n_llm", "text_output", "n_wm", "updater_input"),
+            ],
+        },
+    },
+    {
+        "id": "audio_stt_endpoint",
+        "name": "Speech-to-Text Gateway (Home Assistant / Whisper)",
+        "description": (
+            "Standalone STT pipeline exposed on /v1/audio/transcriptions with API key auth, "
+            "rate limits, Runs & Traces logging, and optional STT failover."
+        ),
+        "default_slug": "stt-gateway",
+        "dag_json": {
+            "nodes": [
+                _node("n_in", "openai_api_ingress", "edge_ingress", 80, 180, model_slug="stt-gateway", history_mode="client_messages"),
+                _node("n_stt", "universal_stt", "middle", 380, 180, task="transcribe", language="auto", passthrough_text=False),
+                _node("n_out", "openai_api_egress", "edge_egress", 680, 180, include_usage=False),
+            ],
+            "edges": [
+                _edge("e1", "n_in", "text_output", "n_stt", "audio_input"),
+                _edge("e2", "n_stt", "text_output", "n_out", "text_input"),
+            ],
+        },
+    },
+    {
+        "id": "audio_tts_endpoint",
+        "name": "Text-to-Speech Gateway (Home Assistant / Piper)",
+        "description": (
+            "Standalone TTS pipeline exposed on /v1/audio/speech with API key auth, "
+            "markdown stripping, Runs & Traces logging, and optional TTS failover."
+        ),
+        "default_slug": "tts-gateway",
+        "dag_json": {
+            "nodes": [
+                _node("n_in", "openai_api_ingress", "edge_ingress", 80, 180, model_slug="tts-gateway", history_mode="client_messages"),
+                _node("n_tts", "universal_tts", "middle", 380, 180, response_format="mp3", speed=1.0, strip_markdown=True, tts_trigger="always"),
+                _node("n_out", "openai_api_egress", "edge_egress", 680, 180, include_usage=False),
+            ],
+            "edges": [
+                _edge("e1", "n_in", "text_output", "n_tts", "text_input"),
+                _edge("e2", "n_tts", "audio_output", "n_out", "text_input"),
+            ],
+        },
+    },
+    {
         "id": "blank",
         "name": "Blank OpenAI Pipeline",
         "description": "Bare minimum OpenAI API Input → LLM Processor → OpenAI API Output.",

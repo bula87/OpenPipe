@@ -14,6 +14,7 @@ class PayloadFormat(str, Enum):
     TEXT = "text"
     IMAGE_PNG = "image/png"
     IMAGE_JPG = "image/jpg"
+    AUDIO = "audio"
     JSON = "json"
     ANY = "any"
 
@@ -21,6 +22,7 @@ class PayloadFormat(str, Enum):
 FORMAT_GROUPS: Dict[str, Set[PayloadFormat]] = {
     "text": {PayloadFormat.TEXT, PayloadFormat.JSON},
     "image": {PayloadFormat.IMAGE_PNG, PayloadFormat.IMAGE_JPG},
+    "audio": {PayloadFormat.AUDIO},
     "json": {PayloadFormat.JSON},
 }
 
@@ -41,6 +43,7 @@ def payload_format_to_io_type(fmt: PayloadFormat) -> str:
         PayloadFormat.JSON: "text",
         PayloadFormat.IMAGE_PNG: "image",
         PayloadFormat.IMAGE_JPG: "image",
+        PayloadFormat.AUDIO: "audio",
         PayloadFormat.ANY: "text",
     }
     return mapping.get(fmt, "text")
@@ -52,6 +55,7 @@ def payload_format_to_default_sub_format(fmt: PayloadFormat) -> str:
         PayloadFormat.JSON: "json",
         PayloadFormat.IMAGE_PNG: "png",
         PayloadFormat.IMAGE_JPG: "jpeg",
+        PayloadFormat.AUDIO: "audio",
         PayloadFormat.ANY: "undefined",
     }
     return mapping.get(fmt, "undefined")
@@ -91,13 +95,16 @@ def extract_text_data(message: "PipelineMessage | Any") -> str:
     if isinstance(data, bytes):
         return data.decode("utf-8", errors="replace")
     if isinstance(data, list):
-        # OpenAI multimodal content array: [{"type": "text", "text": "..."}, ...]
+        # OpenAI multimodal content array: [{"type": "text", "text": "..."}, {"type": "input_audio", ...}]
         parts = []
         for item in data:
             if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str):
                 parts.append(item["text"])
         if parts:
             return "\n".join(parts)
+        # If the list only contains non-text blocks (e.g. input_audio), return empty text rather than raw base64
+        if all(isinstance(item, dict) and item.get("type") in ("input_audio", "image_url") for item in data):
+            return ""
     if isinstance(data, dict):
         for key in ("text", "content", "message"):
             value = data.get(key)

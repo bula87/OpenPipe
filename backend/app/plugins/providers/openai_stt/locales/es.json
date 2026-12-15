@@ -1,0 +1,46 @@
+{
+  "plugin": {
+    "name": "STT compatible con OpenAI (AIVoice / Whisper)",
+    "description": "Transcribe o traduce audio de voz mediante cualquier endpoint /v1/audio/transcriptions (AIVoice, OpenAI Whisper, Vosk, Groq)."
+  },
+  "nodes": {
+    "universal_stt": {
+      "name": "Voz a texto (STT)",
+      "description": "Transcribe el audio entrante a texto usando AIVoice u otro proveedor STT. Deja pasar el texto sin cambios cuando no hay audio.",
+      "ui_category": "Modelos IA",
+      "ports": {
+        "audio_input": "Audio / Texto",
+        "text_output": "Transcripción"
+      },
+      "fields": {
+        "provider_instance_id": {
+          "title": "Proveedor STT principal",
+          "description": "Proveedor STT configurado en la página Proveedores (p. ej. AIVoice Whisper / Vosk)."
+        },
+        "failover_provider_id": {
+          "title": "Proveedor STT de respaldo (opcional)",
+          "description": "Proveedor de respaldo opcional si falla el principal."
+        },
+        "task": {
+          "title": "Tarea",
+          "enumNames": ["Transcribir (mantener idioma original)", "Traducir al inglés"]
+        },
+        "language": {
+          "title": "Idioma esperado",
+          "description": "Fijar el idioma (p. ej. es o pl) reduce la latencia y mejora la precisión en comandos cortos."
+        },
+        "prompt": {
+          "title": "Vocabulario / contexto (opcional)",
+          "description": "Palabras o nombres personalizados opcionales para guiar el reconocimiento."
+        },
+        "passthrough_text": {
+          "title": "Dejar pasar texto plano",
+          "description": "Si está activado, los mensajes sin audio omiten el STT para que el mismo pipeline sirva para voz y texto."
+        },
+        "request_timeout": {
+          "title": "Tiempo límite (segundos)"
+        }
+      }
+    }
+  }
+}

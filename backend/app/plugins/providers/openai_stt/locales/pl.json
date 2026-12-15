@@ -1,0 +1,46 @@
+{
+  "plugin": {
+    "name": "STT kompatybilne z OpenAI (AIVoice / Whisper)",
+    "description": "Transkrybuje lub tłumaczy mowę przez dowolny endpoint /v1/audio/transcriptions (AIVoice, OpenAI Whisper, Vosk, Groq)."
+  },
+  "nodes": {
+    "universal_stt": {
+      "name": "Mowa na tekst (STT)",
+      "description": "Zamienia przychodzące audio na tekst za pomocą AIVoice lub innego dostawcy STT. Zwykły tekst przepuszcza bez zmian.",
+      "ui_category": "Modele AI",
+      "ports": {
+        "audio_input": "Audio / Tekst",
+        "text_output": "Transkrypcja"
+      },
+      "fields": {
+        "provider_instance_id": {
+          "title": "Główny dostawca STT",
+          "description": "Dostawca STT skonfigurowany na stronie Dostawcy (np. AIVoice Whisper / Vosk)."
+        },
+        "failover_provider_id": {
+          "title": "Zapasowy dostawca STT (opcjonalnie)",
+          "description": "Opcjonalny dostawca zapasowy używany w razie błędu głównego."
+        },
+        "task": {
+          "title": "Zadanie",
+          "enumNames": ["Transkrypcja (zachowaj oryginalny język)", "Tłumaczenie na angielski"]
+        },
+        "language": {
+          "title": "Podpowiedź języka",
+          "description": "Ustawienie języka na stałe (np. pl) skraca opóźnienie i poprawia trafność krótkich komend głosowych."
+        },
+        "prompt": {
+          "title": "Słownik / podpowiedź kontekstowa (opcjonalnie)",
+          "description": "Opcjonalne nazwy własne lub komendy pomagające w rozpoznawaniu mowy."
+        },
+        "passthrough_text": {
+          "title": "Przepuszczaj zwykły tekst",
+          "description": "Gdy włączone, wiadomości bez audio pomijają STT, dzięki czemu ten sam pipeline działa dla głosu i tekstu."
+        },
+        "request_timeout": {
+          "title": "Limit czasu (sekundy)"
+        }
+      }
+    }
+  }
+}

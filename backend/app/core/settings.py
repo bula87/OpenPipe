@@ -46,8 +46,8 @@ class Settings(BaseSettings):
     rate_limit_auth_per_min: int = 10
 
     # Input / upload caps
-    max_upload_bytes: int = 10 * 1024 * 1024  # 10 MB
-    max_chat_body_bytes: int = 1 * 1024 * 1024  # 1 MB
+    max_upload_bytes: int = 25 * 1024 * 1024  # 25 MB (documents & audio uploads)
+    max_chat_body_bytes: int = 15 * 1024 * 1024  # 15 MB (supports base64 input_audio in /v1/chat/completions)
     max_chat_messages: int = 200
 
     # Keep only the most recent N persisted pipeline run traces (prevents unbounded DB growth)

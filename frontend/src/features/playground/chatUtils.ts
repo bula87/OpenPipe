@@ -1,11 +1,27 @@
 import type { ExamResult } from '../../components/exam/types';
 
+export interface ChatAudioPayload {
+  id?: string;
+  data: string;
+  format?: string;
+  mime_type?: string;
+  transcript?: string;
+}
+
 export interface ChatMsg {
   id?: string;
   role: 'user' | 'assistant';
   content: string;
   runId?: string;
   examResult?: ExamResult | null;
+  audio?: ChatAudioPayload | null;
+}
+
+export function audioPayloadToDataUrl(audio?: ChatAudioPayload | null): string | null {
+  if (!audio?.data) return null;
+  if (audio.data.startsWith('data:')) return audio.data;
+  const mime = audio.mime_type || (audio.format === 'wav' ? 'audio/wav' : audio.format === 'opus' || audio.format === 'ogg' ? 'audio/ogg' : audio.format === 'flac' ? 'audio/flac' : 'audio/mpeg');
+  return `data:${mime};base64,${audio.data}`;
 }
 
 export function stripPreviewMarkdown(text: string): string {
@@ -41,15 +57,24 @@ export function formatRelativeTime(iso?: string | null): string {
   }
 }
 
-export function parseOpenAISseLine(line: string): { delta?: string; done?: boolean } {
+export function parseOpenAISseLine(line: string): { delta?: string; audio?: ChatAudioPayload; done?: boolean } {
   const trimmed = line.trim();
   if (!trimmed.startsWith('data:')) return {};
   const payload = trimmed.slice(5).trim();
   if (payload === '[DONE]') return { done: true };
   try {
     const obj = JSON.parse(payload);
-    const delta = obj?.choices?.[0]?.delta?.content;
-    return delta ? { delta } : {};
+    const deltaObj = obj?.choices?.[0]?.delta;
+    const delta = typeof deltaObj?.content === 'string' ? deltaObj.content : undefined;
+    const rawAudio = deltaObj?.audio;
+    const audio: ChatAudioPayload | undefined =
+      rawAudio && typeof rawAudio === 'object' && typeof rawAudio.data === 'string' && rawAudio.data
+        ? rawAudio
+        : undefined;
+    if (delta || audio) {
+      return { ...(delta ? { delta } : {}), ...(audio ? { audio } : {}) };
+    }
+    return {};
   } catch {
     return {};
   }

@@ -21,6 +21,7 @@ import {
   LogIn,
   LogOut,
   MessageSquare,
+  Mic,
   Search,
   Settings,
   Shield,
@@ -30,6 +31,7 @@ import {
   TrendingUp,
   Type,
   UserCircle,
+  Volume2,
   Wand2,
 } from 'lucide-react';
 import { useManifestStore } from '../../../store/useManifestStore';
@@ -44,6 +46,8 @@ const ICON_MAP: Record<string, React.ElementType> = {
   'log-in': LogIn,
   'log-out': LogOut,
   'message-square': MessageSquare,
+  mic: Mic,
+  'volume-2': Volume2,
   layers: Layers,
   book: Book,
   brain: Brain,

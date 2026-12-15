@@ -1,8 +1,10 @@
 """Providers CRUD & Connectivity Test Router."""
 from __future__ import annotations
 
+import io
 import time
 import uuid
+import wave
 from typing import Any, Dict, List
 
 import httpx
@@ -270,6 +272,17 @@ async def fetch_existing_provider_models(provider_id: str, db: AsyncSession = De
     return await _fetch_models_from_upstream(base_url, api_key)
 
 
+def _make_tiny_silence_wav(duration_sec: float = 0.2, sample_rate: int = 16000) -> bytes:
+    buf = io.BytesIO()
+    n_frames = max(160, int(duration_sec * sample_rate))
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(b"\x00\x00" * n_frames)
+    return buf.getvalue()
+
+
 @router.post("/{provider_id}/test")
 async def test_provider_connection(provider_id: str, db: AsyncSession = Depends(get_async_db)):
     p = (await db.execute(select(Provider).where(Provider.id == provider_id))).scalar_one_or_none()
@@ -283,28 +296,48 @@ async def test_provider_connection(provider_id: str, db: AsyncSession = Depends(
         validate_outbound_url(base_url)
     except ValueError as exc:
         return {"ok": False, "latency_ms": 0.0, "message": f"URL blocked by security policy: {exc}"}
-    headers = {"Content-Type": "application/json"}
+    headers: Dict[str, str] = {}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 
     t0 = time.perf_counter()
     try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
             if p.plugin_type == "embedding":
                 resp = await client.post(
                     f"{base_url}/embeddings",
-                    headers=headers,
+                    headers={**headers, "Content-Type": "application/json"},
                     json={"model": model, "input": "ping"},
+                )
+            elif p.plugin_type == "stt":
+                wav_bytes = _make_tiny_silence_wav()
+                resp = await client.post(
+                    f"{base_url}/audio/transcriptions",
+                    headers=headers,
+                    data={"model": model, "response_format": "json"},
+                    files={"file": ("ping.wav", wav_bytes, "audio/wav")},
+                )
+            elif p.plugin_type == "tts":
+                resp = await client.post(
+                    f"{base_url}/audio/speech",
+                    headers={**headers, "Content-Type": "application/json"},
+                    json={"model": model, "input": "OK", "voice": "alloy", "response_format": "wav"},
                 )
             else:
                 resp = await client.post(
                     f"{base_url}/chat/completions",
-                    headers=headers,
+                    headers={**headers, "Content-Type": "application/json"},
                     json={"model": model, "messages": [{"role": "user", "content": "Reply with OK"}], "max_tokens": 8},
                 )
             resp.raise_for_status()
             ms = round((time.perf_counter() - t0) * 1000.0, 1)
-            return {"ok": True, "latency_ms": ms, "status_code": resp.status_code, "message": f"Connected to {model} ({ms} ms)"}
+            extra = f" • {len(resp.content) / 1024:.1f} KB audio" if p.plugin_type == "tts" else ""
+            return {
+                "ok": True,
+                "latency_ms": ms,
+                "status_code": resp.status_code,
+                "message": f"Connected to {model} ({ms} ms{extra})",
+            }
     except Exception as exc:
         ms = round((time.perf_counter() - t0) * 1000.0, 1)
         return {"ok": False, "latency_ms": ms, "message": str(exc)}

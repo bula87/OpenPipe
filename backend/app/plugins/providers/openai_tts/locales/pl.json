@@ -1,0 +1,66 @@
+{
+  "plugin": {
+    "name": "TTS kompatybilne z OpenAI (AIVoice / Piper / Qwen3)",
+    "description": "Syntetyzuje mowę przez dowolny endpoint /v1/audio/speech (AIVoice Piper/Kokoro/Qwen3, OpenAI TTS, własne Live Providery)."
+  },
+  "nodes": {
+    "universal_tts": {
+      "name": "Tekst na mowę (TTS)",
+      "description": "Zamienia odpowiedź tekstową na audio za pomocą AIVoice lub innego dostawcy TTS, zachowując transkrypcję tekstu.",
+      "ui_category": "Modele AI",
+      "ports": {
+        "text_input": "Tekst",
+        "audio_output": "Audio + Tekst"
+      },
+      "fields": {
+        "provider_instance_id": {
+          "title": "Główny dostawca TTS",
+          "description": "Dostawca TTS skonfigurowany na stronie Dostawcy (np. AIVoice Piper / Qwen3)."
+        },
+        "failover_provider_id": {
+          "title": "Zapasowy dostawca TTS (opcjonalnie)",
+          "description": "Opcjonalny dostawca zapasowy używany w razie błędu głównego."
+        },
+        "voice": {
+          "title": "Głos lub ID sklonowanego głosu (opcjonalnie)",
+          "description": "Pozostaw puste dla jednogłosowych modeli Piper lub Live Providerów z domyślnym głosem."
+        },
+        "language": {
+          "title": "Język",
+          "description": "Docelowy język mowy (musi być obsługiwany przez wybrany model TTS)."
+        },
+        "response_format": {
+          "title": "Format audio",
+          "enumNames": [
+            "MP3 (kompaktowy, uniwersalny)",
+            "WAV (bez kompresji, najniższe opóźnienie)",
+            "Opus / OGG",
+            "FLAC"
+          ]
+        },
+        "speed": {
+          "title": "Prędkość mowy"
+        },
+        "instructions": {
+          "title": "Instrukcje stylu głosu (opcjonalnie)",
+          "description": "Opcjonalny opis stylu mówienia (dla Qwen3 CustomVoice / VoiceDesign)."
+        },
+        "strip_markdown": {
+          "title": "Usuń znaczniki Markdown przed czytaniem",
+          "description": "Usuwa pogrubienia, nagłówki, bloki kodu i linki, aby lektor czytał naturalny tekst."
+        },
+        "tts_trigger": {
+          "title": "Kiedy generować audio",
+          "enumNames": [
+            "Zawsze (każda odpowiedź)",
+            "Tylko gdy użytkownik wysłał głos (hybryda głos + tekst)",
+            "Tylko gdy klient poprosił o modalność audio"
+          ]
+        },
+        "request_timeout": {
+          "title": "Limit czasu (sekundy)"
+        }
+      }
+    }
+  }
+}

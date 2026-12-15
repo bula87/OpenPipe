@@ -271,7 +271,12 @@ class PipelineEngine:
         plugin_cls = None
 
         provider_instance_id = node_payload.get("provider_instance_id")
-        if provider_instance_id and node_type in ("universal_llm", "universal_embedding"):
+        if provider_instance_id and node_type in (
+            "universal_llm",
+            "universal_embedding",
+            "universal_stt",
+            "universal_tts",
+        ):
             provider_record, base_provider_cfg = await self._load_provider_config(str(provider_instance_id))
             if provider_record is not None:
                 plugin_cls = PluginRegistry.get_plugin_by_subtype(

@@ -6,12 +6,15 @@ import {
   ChevronDown,
   Copy,
   Cpu,
+  Layers,
   ListFilter,
   Loader2,
+  Mic,
   Pencil,
   Plus,
   Search,
   Trash2,
+  Volume2,
   X,
   XCircle,
   Zap,
@@ -21,13 +24,26 @@ import { confirmDialog } from '../../store/useDialogStore';
 import { useToastStore } from '../../store/useToastStore';
 import { useI18n } from '../../i18n';
 
-const QUICK_PRESETS = [
+type ProviderCapability = 'llm' | 'embedding' | 'stt' | 'tts';
+
+const SUBTYPE_BY_TYPE: Record<ProviderCapability, string> = {
+  llm: 'openai_provider',
+  embedding: 'openai_embeddings_provider',
+  stt: 'openai_stt_provider',
+  tts: 'openai_tts_provider',
+};
+
+const QUICK_PRESETS: { label: string; base_url: string; model: string; type: ProviderCapability }[] = [
   { label: 'OpenAI', base_url: 'https://api.openai.com/v1', model: 'gpt-4o-mini', type: 'llm' },
   { label: 'OpenRouter', base_url: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini', type: 'llm' },
   { label: 'Ollama (Local)', base_url: 'http://localhost:11434/v1', model: 'llama3.1:8b', type: 'llm' },
   { label: 'DeepInfra', base_url: 'https://api.deepinfra.com/v1/openai', model: 'meta-llama/Llama-3.3-70B-Instruct', type: 'llm' },
   { label: 'OpenAI Embeddings', base_url: 'https://api.openai.com/v1', model: 'text-embedding-3-small', type: 'embedding' },
   { label: 'Ollama Embeddings', base_url: 'http://localhost:11434/v1', model: 'nomic-embed-text', type: 'embedding' },
+  { label: 'AIVoice STT', base_url: 'http://localhost:5174/v1', model: 'whisper/large-v3-turbo', type: 'stt' },
+  { label: 'AIVoice TTS', base_url: 'http://localhost:5174/v1', model: 'piper/pl_PL-gosia-medium', type: 'tts' },
+  { label: 'OpenAI Whisper STT', base_url: 'https://api.openai.com/v1', model: 'whisper-1', type: 'stt' },
+  { label: 'OpenAI TTS', base_url: 'https://api.openai.com/v1', model: 'tts-1', type: 'tts' },
 ];
 
 interface FetchModelsResp {
@@ -258,7 +274,7 @@ export const ProvidersPage: React.FC = () => {
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [name, setName] = useState('');
-  const [pluginType, setPluginType] = useState<'llm' | 'embedding'>('llm');
+  const [pluginType, setPluginType] = useState<ProviderCapability>('llm');
   const [baseUrl, setBaseUrl] = useState('https://api.openai.com/v1');
   const [model, setModel] = useState('gpt-4o-mini');
   const [apiKey, setApiKey] = useState('');
@@ -270,7 +286,7 @@ export const ProvidersPage: React.FC = () => {
   const [editModel, setEditModel] = useState('');
   const [savingModel, setSavingModel] = useState(false);
 
-  const canFetchCreateModels = baseUrl.trim().length > 0 && apiKey.trim().length > 0;
+  const canFetchCreateModels = baseUrl.trim().length > 0;
 
   const refresh = async () => {
     const res = await api.get<ProviderRow[]>('/api/v1/providers');
@@ -286,7 +302,7 @@ export const ProvidersPage: React.FC = () => {
     await api.post('/api/v1/providers', {
       name,
       plugin_type: pluginType,
-      plugin_subtype: pluginType === 'llm' ? 'openai_provider' : 'openai_embeddings_provider',
+      plugin_subtype: SUBTYPE_BY_TYPE[pluginType] || 'openai_provider',
       config: { base_url: baseUrl.trim(), model: model.trim(), api_key: apiKey },
     });
     setModalOpen(false);
@@ -386,7 +402,15 @@ export const ProvidersPage: React.FC = () => {
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-9 h-9 rounded-2xl bg-[#FFF4ED] text-[#E57A42] flex items-center justify-center shrink-0">
-                    <Cpu className="w-4 h-4" />
+                    {p.plugin_type === 'stt' ? (
+                      <Mic className="w-4 h-4" />
+                    ) : p.plugin_type === 'tts' ? (
+                      <Volume2 className="w-4 h-4" />
+                    ) : p.plugin_type === 'embedding' ? (
+                      <Layers className="w-4 h-4" />
+                    ) : (
+                      <Cpu className="w-4 h-4" />
+                    )}
                   </div>
                   <div className="min-w-0">
                     <div className="font-semibold text-sm text-[#1E1D1B] truncate">{p.name}</div>
@@ -476,7 +500,7 @@ export const ProvidersPage: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setName(pr.label);
-                    setPluginType(pr.type as 'llm' | 'embedding');
+                    setPluginType(pr.type);
                     setBaseUrl(pr.base_url);
                     setModel(pr.model);
                   }}
@@ -502,11 +526,13 @@ export const ProvidersPage: React.FC = () => {
                 <label className="block text-xs font-medium text-[#54514B] mb-1">Capability</label>
                 <select
                   value={pluginType}
-                  onChange={(e) => setPluginType(e.target.value as 'llm' | 'embedding')}
+                  onChange={(e) => setPluginType(e.target.value as ProviderCapability)}
                   className="w-full rounded-2xl border border-[#E5DFD5] bg-[#FAF8F4] focus:bg-white focus:border-[#F7945E] focus:outline-none px-3.5 py-2 text-sm text-[#1E1D1B]"
                 >
-                  <option value="llm">LLM (Chat Completions)</option>
-                  <option value="embedding">Embeddings</option>
+                  <option value="llm">{t('providers.typeLlm')}</option>
+                  <option value="embedding">{t('providers.typeEmbedding')}</option>
+                  <option value="stt">{t('providers.typeStt')}</option>
+                  <option value="tts">{t('providers.typeTts')}</option>
                 </select>
               </div>
             </div>
@@ -537,7 +563,7 @@ export const ProvidersPage: React.FC = () => {
               model={model}
               onChangeModel={setModel}
               canFetch={canFetchCreateModels}
-              disabledHint="Add Base URL & API Key to browse models"
+              disabledHint="Add Base URL to browse models"
               resetKey={`create:${baseUrl}:${apiKey}`}
               onFetchModels={async () => {
                 const res = await api.post<FetchModelsResp>('/api/v1/providers/fetch-models', {

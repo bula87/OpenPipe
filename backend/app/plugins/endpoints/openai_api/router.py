@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import logging
@@ -9,10 +10,11 @@ import secrets
 import time
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Header, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi import APIRouter, Depends, File, Form, Header, Request, UploadFile
+from fastapi.responses import JSONResponse, PlainTextResponse, Response, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -64,7 +66,11 @@ def _extract_last_user_text(messages: List[Dict[str, Any]]) -> str:
                     for item in content
                     if isinstance(item, dict) and item.get("type") == "text"
                 ]
-                return "\n".join(p for p in parts if p)
+                joined = "\n".join(p for p in parts if p)
+                if joined:
+                    return joined
+                if any(isinstance(item, dict) and item.get("type") == "input_audio" for item in content):
+                    return "🎤 Voice message"
     return ""
 
 
@@ -391,11 +397,13 @@ async def execute_chat_completions(
             code="invalid_session_id",
         )
 
-    # Capture optional sampling overrides from caller
+    # Capture optional sampling overrides & OpenAI multimodal audio options from caller
     caller_params: Dict[str, Any] = {}
     for k in ("temperature", "max_tokens", "top_p", "frequency_penalty", "presence_penalty", "stop", "response_format"):
         if k in body and body[k] is not None:
             caller_params[k] = body[k]
+    requested_modalities = body.get("modalities") if isinstance(body.get("modalities"), list) else []
+    audio_params = body.get("audio") if isinstance(body.get("audio"), dict) else {}
 
     client_ip = request.client.host if request.client else None
 
@@ -433,6 +441,8 @@ async def execute_chat_completions(
             "header_session_id": scoped_header_session,
             "caller_user": scoped_caller_user,
             "caller_params": caller_params,
+            "requested_modalities": requested_modalities,
+            "audio_params": audio_params,
             "client_ip": client_ip,
             "client_mode": "web_ui" if (not require_api_key and (x_openpipe_client or "").strip().lower() == "web_ui") else "openai_api",
             "stream_requested": stream_requested,
@@ -523,6 +533,14 @@ async def execute_chat_completions(
                                 metadata_json = {"exam_result": last_eval}
                 except Exception as exc:
                     logger.debug("Could not attach exam_result metadata to persisted message: %s", exc)
+
+            if (
+                isinstance(bridge.output_audio, dict)
+                and isinstance(bridge.output_audio.get("data"), str)
+                and len(bridge.output_audio["data"]) <= 2 * 1024 * 1024
+            ):
+                metadata_json = dict(metadata_json or {})
+                metadata_json["audio"] = bridge.output_audio
 
             async with AsyncSessionLocal() as save_db:
                 sess_row = (
@@ -632,6 +650,20 @@ async def execute_chat_completions(
                         }
                         yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
 
+                    if event.audio:
+                        audio_delta_obj: Dict[str, Any] = {"audio": event.audio}
+                        if not sent_role:
+                            audio_delta_obj["role"] = "assistant"
+                            sent_role = True
+                        audio_chunk = {
+                            "id": completion_id,
+                            "object": "chat.completion.chunk",
+                            "created": created_ts,
+                            "model": model_slug,
+                            "choices": [{"index": 0, "delta": audio_delta_obj, "finish_reason": None}],
+                        }
+                        yield f"data: {json.dumps(audio_chunk, ensure_ascii=False)}\n\n"
+
                     if event.done:
                         final_usage = event.usage
                         stop_chunk = {
@@ -675,6 +707,7 @@ async def execute_chat_completions(
 
     # Non-streaming JSON response
     parts: List[str] = []
+    final_audio: Optional[Dict[str, Any]] = None
     final_usage: Optional[Dict[str, Any]] = None
     finish_reason = "stop"
     error_text: Optional[str] = None
@@ -683,6 +716,8 @@ async def execute_chat_completions(
             event = await bridge.queue.get()
             if event.delta:
                 parts.append(event.delta)
+            if event.audio:
+                final_audio = event.audio
             if event.done:
                 final_usage = event.usage
                 finish_reason = event.finish_reason
@@ -691,7 +726,7 @@ async def execute_chat_completions(
     except asyncio.CancelledError:
         return JSONResponse(content={}, status_code=499)
 
-    if error_text and not parts:
+    if error_text and not parts and not final_audio:
         return _openai_error(
             502,
             _public_error_text(require_api_key, request_id, str(error_text)),
@@ -707,6 +742,9 @@ async def execute_chat_completions(
             error_type="server_error",
             code="pipeline_error",
         )
+    msg_obj: Dict[str, Any] = {"role": "assistant", "content": full_content}
+    if final_audio:
+        msg_obj["audio"] = final_audio
     payload: Dict[str, Any] = {
         "id": completion_id,
         "object": "chat.completion",
@@ -715,7 +753,7 @@ async def execute_chat_completions(
         "choices": [
             {
                 "index": 0,
-                "message": {"role": "assistant", "content": full_content},
+                "message": msg_obj,
                 "finish_reason": finish_reason,
             }
         ],
@@ -728,3 +766,338 @@ async def execute_chat_completions(
         payload["usage"] = {"prompt_tokens": pt, "completion_tokens": ct, "total_tokens": tt}
 
     return JSONResponse(content=payload, headers=response_headers)
+
+
+# ---------------------------------------------------------------------------
+# Standalone OpenAI-Compatible Audio Endpoints (for Home Assistant / Open WebUI)
+# ---------------------------------------------------------------------------
+
+
+async def _run_audio_pipeline(
+    *,
+    request: Request,
+    db: AsyncSession,
+    authorization: Optional[str],
+    model_slug: str,
+    initial_data: Any,
+    extra_context: Dict[str, Any],
+) -> tuple[Optional[JSONResponse], Optional[RequestBridge], str, str]:
+    """Authenticate, rate-limit, and run an enabled OpenPipe pipeline for /v1/audio/*."""
+    auth_err, _allowed, key_row = await _authenticate_api_key(db, authorization, requested_model=model_slug)
+    if auth_err is not None:
+        return auth_err, None, "", ""
+
+    api_key_id = key_row.id if key_row is not None else None
+    limits = await load_gateway_rate_limits(db)
+    eff_per_min = (
+        key_row.rate_limit_per_min
+        if (key_row is not None and key_row.rate_limit_per_min is not None)
+        else limits["chat_per_min"]
+    )
+    eff_per_day = (
+        key_row.rate_limit_per_day
+        if (key_row is not None and key_row.rate_limit_per_day is not None)
+        else limits["chat_per_day"]
+    )
+    rl_key = api_key_id or get_client_ip(request)
+    ok, retry_after, failed_bucket = rate_limiter.check_many(
+        [
+            ("v1_chat", rl_key, eff_per_min, 60),
+            ("v1_chat_day", rl_key, eff_per_day, 86400),
+        ]
+    )
+    if not ok:
+        msg = (
+            f"Daily rate limit ({eff_per_day} req/day) exceeded."
+            if failed_bucket == "v1_chat_day"
+            else f"Per-minute rate limit ({eff_per_min} req/min) exceeded."
+        )
+        return (
+            _openai_error(
+                429,
+                msg,
+                error_type="rate_limit_error",
+                code="rate_limit_exceeded",
+                headers={"Retry-After": str(retry_after)},
+            ),
+            None,
+            "",
+            "",
+        )
+
+    route = await resolve_model_route(db, model_slug)
+    if route is None:
+        return (
+            _openai_error(
+                404,
+                f"The model '{model_slug}' does not exist or its pipeline is disabled.",
+                code="model_not_found",
+            ),
+            None,
+            "",
+            "",
+        )
+
+    request_id = str(uuid.uuid4())
+    session_id = f"audio_{request_id[:12]}"
+    trace = RunTrace(
+        run_id=request_id,
+        pipeline_id=route.pipeline.id,
+        pipeline_name=route.pipeline.name,
+        model_slug=model_slug,
+        session_id=session_id,
+    )
+    trace_store.register(trace)
+
+    initial_message = PipelineMessage(
+        session_id=session_id,
+        source_node_id=route.ingress_node_id,
+        format=PayloadFormat.TEXT,
+        stream_type=StreamType.NONE,
+        data=initial_data,
+        context={
+            "request_id": request_id,
+            "pipeline_id": route.pipeline.id,
+            "model_slug": model_slug,
+            "incoming_messages": [{"role": "user", "content": initial_data if isinstance(initial_data, str) else ""}],
+            "client_ip": request.client.host if request.client else None,
+            "client_mode": "openai_audio_api",
+            "stream_requested": False,
+            **extra_context,
+        },
+    )
+
+    bridge = OpenAIApiPlugin.register_bridge(request_id)
+    engine = PipelineEngine(
+        route.pipeline.dag_json,
+        pipeline_id=route.pipeline.id,
+        pipeline_name=route.pipeline.name,
+        model_slug=model_slug,
+        trace=trace,
+    )
+
+    async def _exec():
+        try:
+            async with pipeline_admission_gate.slot():
+                await engine.execute(route.ingress_node_id, initial_message)
+        except Exception as exc:
+            await bridge.finish(error=str(exc), finish_reason="error")
+        finally:
+            if not bridge.completed:
+                await bridge.finish(
+                    error="Pipeline finished without reaching an OpenAI API Output node.",
+                    finish_reason="error",
+                )
+            OpenAIApiPlugin.discard_bridge(request_id)
+
+    task = asyncio.create_task(_exec())
+    _active_pipeline_tasks.add(task)
+    task.add_done_callback(lambda t: _active_pipeline_tasks.discard(t))
+
+    parts: List[str] = []
+    error_text: Optional[str] = None
+    while True:
+        ev = await bridge.queue.get()
+        if ev.delta:
+            parts.append(ev.delta)
+        if ev.done:
+            error_text = ev.error
+            break
+
+    full_text = "".join(parts)
+    if error_text and not full_text and not bridge.output_audio:
+        return (
+            _openai_error(
+                502,
+                _public_error_text(True, request_id, str(error_text)),
+                error_type="server_error",
+                code="pipeline_error",
+            ),
+            None,
+            request_id,
+            "",
+        )
+    if is_pipeline_error_text(full_text):
+        return (
+            _openai_error(
+                502,
+                _public_error_text(True, request_id, full_text),
+                error_type="server_error",
+                code="pipeline_error",
+            ),
+            None,
+            request_id,
+            "",
+        )
+    return None, bridge, request_id, full_text
+
+
+async def _handle_audio_stt(
+    *,
+    request: Request,
+    db: AsyncSession,
+    authorization: Optional[str],
+    file: UploadFile,
+    model: str,
+    language: Optional[str],
+    prompt: Optional[str],
+    response_format: str,
+    task: str,
+):
+    raw = await file.read(settings.max_upload_bytes + 1)
+    if not raw or len(raw) > settings.max_upload_bytes:
+        return _openai_error(
+            413 if len(raw) > settings.max_upload_bytes else 400,
+            f"Audio file size must be between 1 byte and {settings.max_upload_bytes // (1024 * 1024)} MB.",
+        )
+
+    filename = file.filename or "audio.wav"
+    ext = Path(filename).suffix.lstrip(".").lower() or "wav"
+    b64 = base64.b64encode(raw).decode("ascii")
+
+    err, bridge, request_id, full_text = await _run_audio_pipeline(
+        request=request,
+        db=db,
+        authorization=authorization,
+        model_slug=model.strip(),
+        initial_data="",
+        extra_context={
+            "input_audio": {
+                "data": b64,
+                "format": ext,
+                "filename": filename,
+                "mime_type": file.content_type or "audio/wav",
+            },
+            "had_input_audio": True,
+            "stt_task": task,
+            "stt_language": (language or "").strip() or None,
+            "stt_prompt": (prompt or "").strip() or None,
+        },
+    )
+    if err is not None or bridge is None:
+        return err
+
+    headers = {"X-OpenPipe-Run-Id": request_id}
+    fmt = (response_format or "json").strip().lower()
+    if fmt == "text":
+        return PlainTextResponse(full_text, headers=headers)
+    if fmt == "verbose_json":
+        stt_meta = bridge.stt_result or {}
+        return JSONResponse(
+            {
+                "task": task,
+                "language": stt_meta.get("language") or language or "unknown",
+                "duration": stt_meta.get("duration") or 0.0,
+                "text": full_text,
+                "segments": stt_meta.get("segments") or [],
+            },
+            headers=headers,
+        )
+    return JSONResponse({"text": full_text}, headers=headers)
+
+
+@router.post("/audio/transcriptions")
+async def audio_transcriptions(
+    request: Request,
+    file: UploadFile = File(...),
+    model: str = Form(...),
+    language: Optional[str] = Form(None),
+    prompt: Optional[str] = Form(None),
+    response_format: str = Form("json"),
+    authorization: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_async_db),
+):
+    return await _handle_audio_stt(
+        request=request,
+        db=db,
+        authorization=authorization,
+        file=file,
+        model=model,
+        language=language,
+        prompt=prompt,
+        response_format=response_format,
+        task="transcribe",
+    )
+
+
+@router.post("/audio/translations")
+async def audio_translations(
+    request: Request,
+    file: UploadFile = File(...),
+    model: str = Form(...),
+    prompt: Optional[str] = Form(None),
+    response_format: str = Form("json"),
+    authorization: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_async_db),
+):
+    return await _handle_audio_stt(
+        request=request,
+        db=db,
+        authorization=authorization,
+        file=file,
+        model=model,
+        language=None,
+        prompt=prompt,
+        response_format=response_format,
+        task="translate",
+    )
+
+
+@router.post("/audio/speech")
+async def audio_speech(
+    request: Request,
+    authorization: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_async_db),
+):
+    raw_body = await request.body()
+    if len(raw_body) > settings.max_chat_body_bytes:
+        return _openai_error(413, "Request payload too large.", code="payload_too_large")
+    try:
+        body = json.loads(raw_body.decode("utf-8"))
+        if not isinstance(body, dict):
+            raise ValueError("Request body must be a JSON object.")
+    except Exception as exc:
+        return _openai_error(400, f"Invalid JSON body: {exc}")
+
+    model_slug = str(body.get("model") or "").strip()
+    text_input = str(body.get("input") or "")
+    if not model_slug:
+        return _openai_error(400, "Missing required field 'model'.")
+    if not text_input.strip():
+        return _openai_error(400, "Missing required field 'input'.")
+
+    audio_params: Dict[str, Any] = {}
+    if body.get("voice"):
+        audio_params["voice"] = str(body["voice"])
+    if body.get("response_format"):
+        audio_params["format"] = str(body["response_format"])
+    if body.get("speed") is not None:
+        audio_params["speed"] = body["speed"]
+    if body.get("language"):
+        audio_params["language"] = str(body["language"])
+    if body.get("instructions"):
+        audio_params["instructions"] = str(body["instructions"])
+
+    err, bridge, request_id, _full_text = await _run_audio_pipeline(
+        request=request,
+        db=db,
+        authorization=authorization,
+        model_slug=model_slug,
+        initial_data=text_input,
+        extra_context={
+            "force_tts": True,
+            "requested_modalities": ["text", "audio"],
+            "audio_params": audio_params,
+        },
+    )
+    if err is not None or bridge is None:
+        return err
+
+    out_audio = bridge.output_audio
+    if not isinstance(out_audio, dict) or not out_audio.get("data"):
+        detail = bridge.tts_error or f"Pipeline '{model_slug}' did not produce audio output. Wire a Text-to-Speech (TTS) node before OpenAI API Output."
+        return _openai_error(502, _public_error_text(True, request_id, detail), error_type="server_error", code="no_audio_output")
+
+    audio_bytes = base64.b64decode(out_audio["data"])
+    mime = str(out_audio.get("mime_type") or "audio/mpeg")
+    return Response(content=audio_bytes, media_type=mime, headers={"X-OpenPipe-Run-Id": request_id})

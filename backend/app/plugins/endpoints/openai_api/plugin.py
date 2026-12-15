@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class StreamEvent:
     delta: str = ""
+    audio: Optional[Dict[str, Any]] = None
     done: bool = False
     error: Optional[str] = None
     usage: Optional[Dict[str, Any]] = None
@@ -40,6 +41,9 @@ class RequestBridge:
     completed: bool = False
     include_usage: bool = True
     collected_parts: List[str] = field(default_factory=list)
+    output_audio: Optional[Dict[str, Any]] = None
+    stt_result: Optional[Dict[str, Any]] = None
+    tts_error: Optional[str] = None
     error_message: Optional[str] = None
     on_before_finish: Optional[Callable[[], Awaitable[None]]] = None
 
@@ -47,6 +51,11 @@ class RequestBridge:
         if text:
             self.collected_parts.append(text)
             await self.queue.put(StreamEvent(delta=text))
+
+    async def push_audio(self, audio: Dict[str, Any]) -> None:
+        if isinstance(audio, dict) and audio.get("data"):
+            self.output_audio = audio
+            await self.queue.put(StreamEvent(audio=audio))
 
     async def finish(
         self,
@@ -186,8 +195,8 @@ class OpenAIApiPlugin(BasePlugin):
                     io_outputs=[
                         IOPortDecl(
                             id="text_output",
-                            label="User Prompt",
-                            io_type="text",
+                            label="User Prompt / Audio",
+                            io_type="any",
                             stream_modes=["batch"],
                             required=True,
                         ),
@@ -231,8 +240,8 @@ class OpenAIApiPlugin(BasePlugin):
                     io_inputs=[
                         IOPortDecl(
                             id="text_input",
-                            label="Response",
-                            io_type="text",
+                            label="Response / Audio",
+                            io_type="any",
                             stream_modes=["stream", "batch"],
                             required=True,
                         ),
@@ -348,6 +357,17 @@ class OpenAIApiPlugin(BasePlugin):
         ctx["turn_index"] = turn_index
         ctx["client_history"] = prior_turns
 
+        # Extract OpenAI multimodal input_audio content block (e.g. from /v1/chat/completions)
+        if not ctx.get("input_audio") and isinstance(latest_data, list):
+            for item in latest_data:
+                if isinstance(item, dict) and item.get("type") == "input_audio":
+                    inner = item.get("input_audio")
+                    if isinstance(inner, dict) and inner.get("data"):
+                        ctx["input_audio"] = dict(inner)
+                        break
+        if ctx.get("input_audio"):
+            ctx["had_input_audio"] = True
+
         memory_frag: Dict[str, Any] = {}
         if history_mode in ("auto", "client_messages") and prior_turns:
             memory_frag["working_history"] = prior_turns
@@ -413,11 +433,17 @@ class OpenAIApiPlugin(BasePlugin):
                         chunks_emitted += 1
                 if last_ctx.get("llm_usage"):
                     usage = last_ctx["llm_usage"]
+                if isinstance(last_ctx.get("stt_result"), dict):
+                    bridge.stt_result = last_ctx["stt_result"]
+                if last_ctx.get("tts_error"):
+                    bridge.tts_error = str(last_ctx["tts_error"])
                 exam_md = str(
                     (read_llm_context(last_ctx).get("progression") or {}).get("external_exam_markdown") or ""
                 ).strip()
                 if exam_md:
                     await bridge.push_delta(f"\n\n---\n\n{exam_md}")
+                if isinstance(last_ctx.get("output_audio"), dict):
+                    await bridge.push_audio(last_ctx["output_audio"])
                 await bridge.finish(usage=usage if include_usage else None, finish_reason="stop")
             except Exception as exc:
                 logger.error("OpenAI egress stream error: %s", exc)
@@ -425,7 +451,11 @@ class OpenAIApiPlugin(BasePlugin):
             input_data.context["trace_summary"] = f"streamed {chunks_emitted} chunk(s)"
             return input_data
 
-        # Batch payload (e.g. non-streaming LLM, Language Guard, Output Critic, or Input Guardrail)
+        # Batch payload (e.g. non-streaming LLM, STT, TTS, Language Guard, Output Critic, or Input Guardrail)
+        if isinstance(ctx.get("stt_result"), dict):
+            bridge.stt_result = ctx["stt_result"]
+        if ctx.get("tts_error"):
+            bridge.tts_error = str(ctx["tts_error"])
         text = extract_text_data(input_data)
         exam_md = str(
             (read_llm_context(input_data).get("progression") or {}).get("external_exam_markdown") or ""
@@ -434,6 +464,10 @@ class OpenAIApiPlugin(BasePlugin):
             text = f"{text}\n\n---\n\n{exam_md}" if text else exam_md
         if text:
             await bridge.push_delta(text)
+        output_audio = ctx.get("output_audio")
+        if isinstance(output_audio, dict) and output_audio.get("data"):
+            await bridge.push_audio(output_audio)
         await bridge.finish(usage=usage if include_usage else None, finish_reason="stop")
-        input_data.context["trace_summary"] = f"sent batch reply ({len(text)} chars)"
+        audio_note = f" + audio ({output_audio.get('format', 'mp3')})" if isinstance(output_audio, dict) and output_audio.get("data") else ""
+        input_data.context["trace_summary"] = f"sent batch reply ({len(text)} chars){audio_note}"
         return input_data

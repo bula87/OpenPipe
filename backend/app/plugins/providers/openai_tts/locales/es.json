@@ -1,0 +1,66 @@
+{
+  "plugin": {
+    "name": "TTS compatible con OpenAI (AIVoice / Piper / Qwen3)",
+    "description": "Sintetiza voz natural mediante cualquier endpoint /v1/audio/speech (AIVoice Piper/Kokoro/Qwen3, OpenAI TTS, proveedores Live)."
+  },
+  "nodes": {
+    "universal_tts": {
+      "name": "Texto a voz (TTS)",
+      "description": "Convierte el texto del asistente en audio mediante AIVoice u otro proveedor TTS, conservando la transcripción.",
+      "ui_category": "Modelos IA",
+      "ports": {
+        "text_input": "Texto",
+        "audio_output": "Audio + Texto"
+      },
+      "fields": {
+        "provider_instance_id": {
+          "title": "Proveedor TTS principal",
+          "description": "Proveedor TTS configurado en la página Proveedores (p. ej. AIVoice Piper / Qwen3)."
+        },
+        "failover_provider_id": {
+          "title": "Proveedor TTS de respaldo (opcional)",
+          "description": "Proveedor de respaldo opcional si falla el principal."
+        },
+        "voice": {
+          "title": "Voz predefinida o ID clonado (opcional)",
+          "description": "Déjalo vacío para modelos Piper de una sola voz o proveedores Live con voz por defecto."
+        },
+        "language": {
+          "title": "Idioma",
+          "description": "Idioma hablado (debe ser compatible con el modelo TTS seleccionado)."
+        },
+        "response_format": {
+          "title": "Formato de audio",
+          "enumNames": [
+            "MP3 (compacto, universal)",
+            "WAV (sin compresión, mínima latencia)",
+            "Opus / OGG",
+            "FLAC"
+          ]
+        },
+        "speed": {
+          "title": "Velocidad de voz"
+        },
+        "instructions": {
+          "title": "Instrucciones de estilo (opcional)",
+          "description": "Indicaciones opcionales de tono o emoción (para Qwen3 CustomVoice / VoiceDesign)."
+        },
+        "strip_markdown": {
+          "title": "Limpiar Markdown antes de hablar",
+          "description": "Elimina negritas, títulos, bloques de código y enlaces para que la voz suene natural."
+        },
+        "tts_trigger": {
+          "title": "Cuándo sintetizar audio",
+          "enumNames": [
+            "Siempre (en cada turno)",
+            "Solo cuando el usuario envía audio (híbrido voz + texto)",
+            "Solo cuando el cliente solicita modalidad de audio"
+          ]
+        },
+        "request_timeout": {
+          "title": "Tiempo límite (segundos)"
+        }
+      }
+    }
+  }
+}
