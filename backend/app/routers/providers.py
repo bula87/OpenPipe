@@ -338,8 +338,9 @@ async def test_provider_connection(provider_id: str, db: AsyncSession = Depends(
         headers["Authorization"] = f"Bearer {api_key}"
 
     t0 = time.perf_counter()
+    timeout_secs = 60.0 if p.plugin_type in ("stt", "tts") else 20.0
     try:
-        async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=timeout_secs, follow_redirects=False) as client:
             if p.plugin_type == "embedding":
                 resp = await client.post(
                     f"{base_url}/embeddings",
@@ -375,6 +376,28 @@ async def test_provider_connection(provider_id: str, db: AsyncSession = Depends(
                 "status_code": resp.status_code,
                 "message": f"Connected to {model} ({ms} ms{extra})",
             }
+    except httpx.TimeoutException:
+        ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        return {
+            "ok": False,
+            "latency_ms": ms,
+            "message": f"Timed out after {int(timeout_secs)}s — model may still be loading into GPU memory. Try again.",
+        }
+    except httpx.HTTPStatusError as exc:
+        ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        detail = ""
+        try:
+            body_json = exc.response.json()
+            if isinstance(body_json, dict):
+                err_obj = body_json.get("error")
+                if isinstance(err_obj, dict) and err_obj.get("message"):
+                    detail = f" — {err_obj['message']}"
+                elif body_json.get("detail"):
+                    detail = f" — {body_json['detail']}"
+        except Exception:
+            pass
+        return {"ok": False, "latency_ms": ms, "message": f"HTTP {exc.response.status_code}{detail}"}
     except Exception as exc:
         ms = round((time.perf_counter() - t0) * 1000.0, 1)
-        return {"ok": False, "latency_ms": ms, "message": str(exc)}
+        msg = str(exc).strip() or type(exc).__name__
+        return {"ok": False, "latency_ms": ms, "message": msg}
