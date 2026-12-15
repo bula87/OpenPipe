@@ -45,7 +45,7 @@ OpenPipe ships with a modular library of **29 drag-and-drop nodes** (auto-discov
 | Node | Type ID | Description |
 | :--- | :--- | :--- |
 | **Input Guardrail** | `input_guardrail` | Zero-LLM-cost max-length, prompt-injection, and regex/keyword blocker with `allowed` and `blocked` output ports. |
-| **Language Guard** | `language_guard` | Enforces a fixed output language (e.g. `es` for Spanish immersion) or a dynamic variable. |
+| **Language Guard & Voice Tagger** | `language_guard` | Hybrid A+B multilingual voice tagger (`tag_for_tts`: non-blocking stream passthrough + fast local bold/quote/table detector + optional small-LLM tagger with automatic fallback) and/or output-language guard/translator (`guard_only`, `guard_and_tag`). Keeps chat Markdown 100% clean while sending precise `<pl>`/`<es>` tags to `universal_tts` and on-demand Listen. |
 | **Output Critic / Refiner** | `output_critic` | Evaluates and refines LLM drafts against teaching, safety, or formatting rubrics before returning to the user. |
 | **Role Drift Guard** | `role_drift_guard` | Periodically reinforces persona instructions to prevent smaller or long-context models from drifting out of character. |
 
@@ -69,7 +69,7 @@ OpenPipe ships with a modular library of **29 drag-and-drop nodes** (auto-discov
 
 Create any of these in one click from **Pipelines → Add new**:
 
-1. **Spanish Teacher — Audio + CEFR Full Showcase (`spanish-teacher`)** — Adaptive audio-capable CEFR (`A1`–`C2`) tutor with Universal STT (`passthrough_text=True`), Universal TTS (`when_audio_input`), strict `<es>`/`<pl>` multilingual voice tags, User Settings, Progression & Exam Tracker, Working Memory, Long-Term Memory, Grammar RAG, and `max_tokens=4096` LLM headroom.
+1. **Spanish Teacher — Audio + CEFR Full Showcase (`spanish-teacher`)** — Adaptive audio-capable CEFR (`A1`–`C2`) tutor with Universal STT (`passthrough_text=True`), **Language Guard & Voice Tagger** (`tag_for_tts` Hybrid A+B between LLM and TTS), Universal TTS (`when_audio_input`), User Settings, Progression & Exam Tracker, Working Memory, Long-Term Memory, Grammar RAG, and `max_tokens=4096` LLM headroom.
 2. **Electronics Store Buying Assistant (`electronics-advisor`)** — Consultative retail sales advisor with Product Catalog RAG, stage-routed LLMs, Shopping Requirements Session State, Emotion Analyzer, and Role Drift Guard.
 3. **Customer Technical Support Chatbot (`tech-support`)** — Guided troubleshooting workflow with Help Center RAG, skippable diagnostic steps, Verification Check, Safety Output Critic, Local Clock, and Support Ticket Session State.
 4. **RAG Knowledge Specialist (`knowledge-specialist`)** — Working Memory + Query Rewriter + Knowledge Base Search + Primary/Failover LLM.

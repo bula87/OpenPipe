@@ -1,13 +1,23 @@
-"""Language Guard Utility Plugin — ensures LLM reply matches static or dynamic target language."""
+"""Language Guard & Voice Tagger Utility Plugin.
+
+Supports three operation modes:
+- `tag_for_tts`: Non-blocking stream-through! Forwards clean rich Markdown straight to chat with
+  0 ms TTFT penalty, and attaches `context['tts_tagged_text']` using Hybrid A+B (fast local
+  structure-aware classifier + optional small-LLM tagger with automatic fallback) whenever audio
+  will be synthesized.
+- `guard_only`: Classic mode — detects dominant language and translates if mismatched.
+- `guard_and_tag`: Enforces target language first, then tags speech output for multilingual TTS.
+"""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, List
 
 from app.core.llm_context import read_llm_context
 from app.core.llm_prompt import LANGUAGE_NAMES, language_display_name
 from app.core.protocol import PayloadFormat, PipelineMessage, StreamType, extract_text_data, is_pipeline_error_text
 from app.engine.llm_helper import call_llm_batch
 from app.plugins.base import BasePlugin
+from app.plugins.utilities.language_guard.tagger import normalize_lang_code, tag_text_hybrid
 from app.plugins.utilities.user_settings.plugin import language_name_to_code
 from app.schemas.plugin import IOPortDecl, NodeManifest, PluginManifest
 
@@ -26,20 +36,57 @@ _BILINGUAL_TRANSLATE_PROMPT = (
 )
 
 
+def resolve_guard_languages(config: dict, llm_ctx: dict) -> tuple[str, List[str]]:
+    """Resolve `(primary_lang_code, secondary_lang_codes)` from node config + session context."""
+    mode = str(config.get("target_language_mode") or "static")
+    if mode == "user_settings":
+        var_key = str(config.get("target_language_var") or "native_language").strip()
+        raw_val = str((llm_ctx.get("user_settings") or {}).get(var_key) or "").strip()
+        primary = normalize_lang_code(raw_val) or language_name_to_code(raw_val) or "en"
+    elif mode == "context_var":
+        var_key = str(config.get("target_language_var") or "target_language").strip()
+        raw_val = str((llm_ctx.get("system_variables") or {}).get(var_key) or "").strip()
+        primary = normalize_lang_code(raw_val) or language_name_to_code(raw_val) or raw_val.lower()[:2] or "en"
+    else:
+        primary = normalize_lang_code(str(config.get("target_language") or "es")) or "es"
+
+    secondary: List[str] = []
+    # Support comma-separated languages in preserve_target_language (e.g. "Spanish" or "es, en")
+    raw_preserve = str(config.get("preserve_target_language") or "").strip()
+    for part in raw_preserve.replace(";", ",").split(","):
+        code = normalize_lang_code(part)
+        if code and code != primary and code not in secondary:
+            secondary.append(code)
+
+    # Also inspect system_variables.target_language automatically if set (e.g., Spanish Teacher)
+    sys_target = str((llm_ctx.get("system_variables") or {}).get("target_language") or "").strip()
+    sys_code = normalize_lang_code(sys_target)
+    if sys_code and sys_code != primary and sys_code not in secondary:
+        secondary.append(sys_code)
+
+    return primary, secondary
+
+
 class LanguageGuardPlugin(BasePlugin):
     @classmethod
     def get_manifest(cls) -> PluginManifest:
         return PluginManifest(
             plugin_id="language_guard_utility",
-            name="Language Guard",
+            name="Language Guard & Voice Tagger",
             plugin_category="utility",
             icon="languages",
-            description="Detects the language of an LLM reply and translates it if it does not match the target language.",
+            description=(
+                "Enforces output language and/or classifies multilingual text spans (<pl>, <es>, ...) "
+                "for native TTS pronunciation while keeping chat Markdown untouched."
+            ),
             provided_nodes=[
                 NodeManifest(
                     node_type_id="language_guard",
-                    name="Language Guard",
-                    description="Enforce a fixed output language (e.g. 'es' for Spanish immersion) or a dynamic system variable.",
+                    name="Language Guard & Voice Tagger",
+                    description=(
+                        "Hybrid A+B language classifier for multilingual TTS (zero-delay stream passthrough) "
+                        "and optional output-language guard/translator."
+                    ),
                     node_class="dependent",
                     placement="middle",
                     ui_category="Guardrails & Quality",
@@ -47,22 +94,44 @@ class LanguageGuardPlugin(BasePlugin):
                     color="teal",
                     config_schema={
                         "type": "object",
-                        "required": ["detection_provider_id", "translation_provider_id"],
                         "properties": {
+                            "operation_mode": {
+                                "type": "string",
+                                "title": "Operation Mode",
+                                "enum": ["tag_for_tts", "guard_only", "guard_and_tag"],
+                                "enumNames": [
+                                    "Voice Tagger for TTS (non-blocking stream, keeps Markdown clean)",
+                                    "Language Guard only (detect & translate wrong language)",
+                                    "Guard + Voice Tagger (enforce language & tag for TTS)",
+                                ],
+                                "default": "tag_for_tts",
+                            },
+                            "tagging_strategy": {
+                                "type": "string",
+                                "title": "Voice Tagging Strategy",
+                                "enum": ["hybrid", "local_only", "llm_always"],
+                                "enumNames": [
+                                    "Hybrid A+B (fast local + small LLM when mixed, auto-fallback)",
+                                    "Local only (<5 ms, bold/quote/table detector, zero LLM)",
+                                    "Fast LLM always (with local fallback)",
+                                ],
+                                "default": "hybrid",
+                                "ui:visible_when": {"field": "operation_mode", "equals": ["tag_for_tts", "guard_and_tag"]},
+                            },
                             "target_language_mode": {
                                 "type": "string",
-                                "title": "Target Language Source",
+                                "title": "Primary Language Source",
                                 "enum": ["static", "context_var", "user_settings"],
                                 "enumNames": [
                                     "Static language code (below)",
                                     "From system_variables.<key>",
                                     "From user_settings.<key> (dynamic per-user)",
                                 ],
-                                "default": "static",
+                                "default": "user_settings",
                             },
                             "target_language": {
                                 "type": "string",
-                                "title": "Target Language Code (ISO-639-1)",
+                                "title": "Primary Language Code (ISO-639-1)",
                                 "enum": list(LANGUAGE_NAMES.keys()),
                                 "default": "es",
                                 "ui:visible_when": {"field": "target_language_mode", "equals": "static"},
@@ -75,21 +144,30 @@ class LanguageGuardPlugin(BasePlugin):
                             },
                             "preserve_target_language": {
                                 "type": "string",
-                                "title": "Bilingual Mode: Preserve Language Examples (optional)",
-                                "default": "",
-                                "placeholder": "e.g. Spanish (keeps Spanish examples intact while translating explanations)",
+                                "title": "Secondary / Target Language(s) (optional)",
+                                "default": "Spanish",
+                                "placeholder": "e.g. Spanish (or es, en — comma-separated)",
+                            },
+                            "tagger_provider_id": {
+                                "type": "string",
+                                "title": "Fast Tagger LLM Provider (optional, Stage B)",
+                                "ui:widget": "capability_instance_selector",
+                                "target_capability": "llm",
+                                "ui:visible_when": {"field": "operation_mode", "equals": ["tag_for_tts", "guard_and_tag"]},
                             },
                             "detection_provider_id": {
                                 "type": "string",
                                 "title": "Detection LLM Provider",
                                 "ui:widget": "capability_instance_selector",
                                 "target_capability": "llm",
+                                "ui:visible_when": {"field": "operation_mode", "equals": ["guard_only", "guard_and_tag"]},
                             },
                             "translation_provider_id": {
                                 "type": "string",
                                 "title": "Translation LLM Provider",
                                 "ui:widget": "capability_instance_selector",
                                 "target_capability": "llm",
+                                "ui:visible_when": {"field": "operation_mode", "equals": ["guard_only", "guard_and_tag"]},
                             },
                             "failover_provider_id": {
                                 "type": "string",
@@ -97,13 +175,45 @@ class LanguageGuardPlugin(BasePlugin):
                                 "ui:widget": "capability_instance_selector",
                                 "target_capability": "llm",
                             },
+                            "tag_only_when_audio": {
+                                "type": "boolean",
+                                "title": "Skip Tagger on Text-Only Turns",
+                                "default": True,
+                                "description": "0 ms overhead on plain text turns; tagging runs on voice turns and on-demand Listen.",
+                                "ui:visible_when": {"field": "operation_mode", "equals": ["tag_for_tts", "guard_and_tag"]},
+                            },
                         },
                     },
-                    io_inputs=[IOPortDecl(id="text_input", label="Reply", io_type="text", stream_modes=["batch"], required=True)],
-                    io_outputs=[IOPortDecl(id="text_output", label="Guarded Reply", io_type="text", stream_modes=["batch"], required=True)],
+                    io_inputs=[
+                        IOPortDecl(
+                            id="text_input",
+                            label="Reply",
+                            io_type="text",
+                            stream_modes=["stream", "batch"],
+                            required=True,
+                        )
+                    ],
+                    io_outputs=[
+                        IOPortDecl(
+                            id="text_output",
+                            label="Output",
+                            io_type="text",
+                            stream_modes=["stream", "batch"],
+                            required=True,
+                        )
+                    ],
                 ),
             ],
         )
+
+    @staticmethod
+    def _should_tag_for_context(config: dict, ctx: dict) -> bool:
+        if not bool(config.get("tag_only_when_audio", True)):
+            return True
+        if bool(ctx.get("force_tts")) or bool(ctx.get("had_input_audio")):
+            return True
+        req_mods = [str(m).lower() for m in (ctx.get("requested_modalities") or [])]
+        return "audio" in req_mods
 
     async def execute_node(
         self,
@@ -114,76 +224,181 @@ class LanguageGuardPlugin(BasePlugin):
     ) -> Any:
         if node_type_id != "language_guard":
             return input_data
-        msg = input_data if isinstance(input_data, PipelineMessage) else PipelineMessage(
-            session_id="default", source_node_id="language_guard", data=str(input_data)
+
+        node_id = config.get("node_id", "language_guard")
+        msg = (
+            input_data
+            if isinstance(input_data, PipelineMessage)
+            else PipelineMessage(session_id="default", source_node_id=node_id, data=str(input_data))
         )
-        text = extract_text_data(msg).strip()
+
+        # Backward compatibility: legacy saved nodes without `operation_mode` that have detection/translation
+        # providers configured keep acting as `guard_only`.
+        raw_op_mode = str(config.get("operation_mode") or "").strip().lower()
+        if not raw_op_mode:
+            raw_op_mode = (
+                "guard_only"
+                if (config.get("detection_provider_id") or config.get("translation_provider_id"))
+                else "tag_for_tts"
+            )
+
+        ctx = dict(msg.context or {})
+        llm_ctx = read_llm_context(msg)
+        primary_code, secondary_codes = resolve_guard_languages(config, llm_ctx)
+
+        # --- Non-blocking stream-through path for `tag_for_tts` ---
+        if raw_op_mode == "tag_for_tts" and msg.stream_type == StreamType.GENERATOR:
+            should_tag = self._should_tag_for_context(config, ctx)
+            if not should_tag:
+                ctx["trace_summary"] = "stream passthrough (text-only turn)"
+                return PipelineMessage(
+                    session_id=msg.session_id,
+                    source_node_id=node_id,
+                    format=msg.format,
+                    stream_type=StreamType.GENERATOR,
+                    data=msg.data,
+                    context=ctx,
+                )
+
+            strategy = str(config.get("tagging_strategy") or "hybrid")
+            tagger_pid = config.get("tagger_provider_id")
+            failover_pid = config.get("failover_provider_id")
+
+            async def _stream_and_tag():
+                parts: List[str] = []
+                last_ctx = dict(ctx)
+                async for chunk in msg.data:
+                    if isinstance(chunk, PipelineMessage):
+                        txt = extract_text_data(chunk)
+                        if txt:
+                            parts.append(txt)
+                        if chunk.context:
+                            last_ctx.update(chunk.context)
+                        yield chunk
+                    elif isinstance(chunk, str):
+                        if chunk:
+                            parts.append(chunk)
+                        yield chunk
+
+                full_text = "".join(parts)
+                llm_text = last_ctx.get("llm_text")
+                if isinstance(llm_text, str) and len(llm_text) >= len(full_text):
+                    full_text = llm_text
+                if not full_text.strip() or is_pipeline_error_text(full_text):
+                    return
+
+                tagged_speech, note = await tag_text_hybrid(
+                    full_text,
+                    primary_lang=primary_code,
+                    secondary_langs=secondary_codes,
+                    strategy=strategy,
+                    tagger_provider_id=tagger_pid,
+                    failover_provider_id=failover_pid,
+                    session_id=msg.session_id,
+                )
+                tail_ctx = dict(last_ctx)
+                tail_ctx["tts_tagged_text"] = tagged_speech
+                tail_ctx["trace_summary"] = f"tagged for TTS ({note})"
+                yield PipelineMessage(
+                    session_id=msg.session_id,
+                    source_node_id=node_id,
+                    format=PayloadFormat.TEXT,
+                    stream_type=StreamType.NONE,
+                    data="",
+                    context=tail_ctx,
+                )
+
+            ctx["trace_summary"] = f"stream-through + post-stream {config.get('tagging_strategy', 'hybrid')} TTS tagger"
+            return PipelineMessage(
+                session_id=msg.session_id,
+                source_node_id=node_id,
+                format=PayloadFormat.TEXT,
+                stream_type=StreamType.GENERATOR,
+                data=_stream_and_tag(),
+                context=ctx,
+            )
+
+        # --- Batch path (collect stream if needed for guard_only / guard_and_tag) ---
+        if msg.stream_type == StreamType.GENERATOR:
+            chunks: List[str] = []
+            async for chunk in msg.data:
+                if isinstance(chunk, PipelineMessage):
+                    txt = extract_text_data(chunk)
+                    if txt:
+                        chunks.append(txt)
+                    if chunk.context:
+                        ctx.update(chunk.context)
+                elif isinstance(chunk, str):
+                    chunks.append(chunk)
+            text = "".join(chunks).strip()
+        else:
+            text = extract_text_data(msg).strip()
+
         if not text or is_pipeline_error_text(text):
             return msg
 
-        mode = str(config.get("target_language_mode") or "static")
-        llm_ctx = read_llm_context(msg)
-        if mode == "user_settings":
-            var_key = str(config.get("target_language_var") or "native_language").strip()
-            raw_val = str((llm_ctx.get("user_settings") or {}).get(var_key) or "").strip()
-            target_code = language_name_to_code(raw_val)
-        elif mode == "context_var":
-            var_key = str(config.get("target_language_var") or "target_language").strip()
-            raw_val = str((llm_ctx.get("system_variables") or {}).get(var_key) or "").strip()
-            target_code = language_name_to_code(raw_val) or raw_val.lower()[:2]
-        else:
-            target_code = str(config.get("target_language") or "es").strip().lower()[:2]
+        final_text = text
+        notes: List[str] = []
 
-        if not target_code:
-            return msg
-
-        sample = text[:160]
-        detected = await call_llm_batch(
-            primary_provider_id=config.get("detection_provider_id"),
-            failover_provider_id=config.get("failover_provider_id"),
-            system_prompt=_DETECT_PROMPT,
-            user_text=sample,
-            temperature=0.0,
-            max_tokens=8,
-            session_id=msg.session_id,
-        )
-        det_code = (detected or "").strip().lower()[:2]
-        if not det_code or det_code == target_code:
-            return PipelineMessage(
+        # Step 1: Language enforcement (guard_only / guard_and_tag)
+        if raw_op_mode in ("guard_only", "guard_and_tag") and primary_code and config.get("detection_provider_id"):
+            sample = text[:160]
+            detected = await call_llm_batch(
+                primary_provider_id=config.get("detection_provider_id"),
+                failover_provider_id=config.get("failover_provider_id"),
+                system_prompt=_DETECT_PROMPT,
+                user_text=sample,
+                temperature=0.0,
+                max_tokens=8,
                 session_id=msg.session_id,
-                source_node_id=config.get("node_id", "language_guard"),
-                format=PayloadFormat.TEXT,
-                stream_type=StreamType.NONE,
-                data=text,
-                context={**(msg.context or {}), "trace_summary": f"ok (detected={det_code or '?'}, target={target_code})"},
             )
+            det_code = (detected or "").strip().lower()[:2]
+            if not det_code or det_code == primary_code:
+                notes.append(f"ok (detected={det_code or '?'}, target={primary_code})")
+            elif config.get("translation_provider_id"):
+                lang_name = language_display_name(primary_code)
+                preserve_lang = str(config.get("preserve_target_language") or "").strip()
+                translate_prompt = (
+                    _BILINGUAL_TRANSLATE_PROMPT.replace("{language_name}", lang_name).replace("{preserve_lang}", preserve_lang)
+                    if preserve_lang
+                    else _TRANSLATE_PROMPT.replace("{language_name}", lang_name)
+                )
+                translated = await call_llm_batch(
+                    primary_provider_id=config.get("translation_provider_id"),
+                    failover_provider_id=config.get("failover_provider_id"),
+                    system_prompt=translate_prompt,
+                    user_text=text,
+                    temperature=0.2,
+                    max_tokens=2048,
+                    session_id=msg.session_id,
+                )
+                final_text = (translated or text).strip()
+                ctx["llm_text"] = final_text
+                notes.append(f"translated {det_code} → {primary_code}")
 
-        lang_name = language_display_name(target_code)
-        preserve_lang = str(config.get("preserve_target_language") or "").strip()
-        translate_prompt = (
-            _BILINGUAL_TRANSLATE_PROMPT.replace("{language_name}", lang_name).replace("{preserve_lang}", preserve_lang)
-            if preserve_lang
-            else _TRANSLATE_PROMPT.replace("{language_name}", lang_name)
-        )
-        translated = await call_llm_batch(
-            primary_provider_id=config.get("translation_provider_id"),
-            failover_provider_id=config.get("failover_provider_id"),
-            system_prompt=translate_prompt,
-            user_text=text,
-            temperature=0.2,
-            max_tokens=2048,
-            session_id=msg.session_id,
-        )
-        final_text = (translated or text).strip()
+        # Step 2: Hybrid A+B TTS language tagging (tag_for_tts / guard_and_tag)
+        if raw_op_mode in ("tag_for_tts", "guard_and_tag"):
+            if self._should_tag_for_context(config, ctx):
+                tagged_speech, tag_note = await tag_text_hybrid(
+                    final_text,
+                    primary_lang=primary_code,
+                    secondary_langs=secondary_codes,
+                    strategy=str(config.get("tagging_strategy") or "hybrid"),
+                    tagger_provider_id=config.get("tagger_provider_id"),
+                    failover_provider_id=config.get("failover_provider_id"),
+                    session_id=msg.session_id,
+                )
+                ctx["tts_tagged_text"] = tagged_speech
+                notes.append(tag_note)
+            else:
+                notes.append("skipped tag (text-only)")
+
+        ctx["trace_summary"] = " | ".join(notes) if notes else "passthrough"
         return PipelineMessage(
             session_id=msg.session_id,
-            source_node_id=config.get("node_id", "language_guard"),
+            source_node_id=node_id,
             format=PayloadFormat.TEXT,
             stream_type=StreamType.NONE,
             data=final_text,
-            context={
-                **(msg.context or {}),
-                "llm_text": final_text,
-                "trace_summary": f"translated {det_code} → {target_code}",
-            },
+            context=ctx,
         )

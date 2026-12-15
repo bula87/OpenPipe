@@ -1,20 +1,36 @@
 {
   "plugin": {
-    "name": "Strażnik języka",
-    "description": "Wykrywa język odpowiedzi LLM i tłumaczy ją, jeśli nie pasuje do języka docelowego."
+    "name": "Strażnik języka i tagowanie głosu",
+    "description": "Pilnuje języka odpowiedzi i/lub oznacza fragmenty wielojęzyczne (<pl>, <es>, ...) dla natywnego TTS bez zmian w Markdownie czatu."
   },
   "nodes": {
     "language_guard": {
-      "name": "Strażnik języka",
-      "description": "Wymuszaj stały język odpowiedzi (np. 'es') lub dynamiczną zmienną z ustawień użytkownika.",
+      "name": "Strażnik języka i tagowanie głosu",
+      "description": "Hybrydowy klasyfikator A+B dla wielojęzycznego TTS (bez opóźnienia streamingu) oraz opcjonalny strażnik/tłumacz języka.",
       "ui_category": "Ochrona i jakość",
       "ports": {
         "text_input": "Odpowiedź",
-        "text_output": "Sprawdzona odpowiedź"
+        "text_output": "Wyjście"
       },
       "fields": {
+        "operation_mode": {
+          "title": "Tryb działania",
+          "enumNames": [
+            "Tagowanie dla TTS (streaming bez opóźnień, czysty Markdown)",
+            "Tylko strażnik języka (wykryj i przetłumacz zły język)",
+            "Strażnik + Tagowanie dla TTS"
+          ]
+        },
+        "tagging_strategy": {
+          "title": "Strategia tagowania głosu",
+          "enumNames": [
+            "Hybrydowa A+B (szybki lokalny + mały LLM przy miksie, auto-fallback)",
+            "Tylko lokalna (<5 ms, wykrywanie pogrubień/tabel/cytatów, bez LLM)",
+            "Zawsze szybki LLM (z fallbackiem lokalnym)"
+          ]
+        },
         "target_language_mode": {
-          "title": "Źródło języka docelowego",
+          "title": "Źródło języka głównego",
           "enumNames": [
             "Stały kod języka (poniżej)",
             "Ze zmiennej system_variables.<key>",
@@ -22,14 +38,17 @@
           ]
         },
         "target_language": {
-          "title": "Kod języka docelowego (ISO-639-1)"
+          "title": "Kod języka głównego (ISO-639-1)"
         },
         "target_language_var": {
           "title": "Klucz zmiennej kontekstu / ustawień"
         },
         "preserve_target_language": {
-          "title": "Tryb dwujęzyczny: zachowaj przykłady w języku (opcjonalnie)",
-          "placeholder": "np. Spanish (zachowuje przykłady hiszpańskie podczas tłumaczenia wyjaśnień)"
+          "title": "Język dodatkowy / docelowy (opcjonalnie)",
+          "placeholder": "np. Spanish (lub es, en — rozdzielone przecinkiem)"
+        },
+        "tagger_provider_id": {
+          "title": "Szybki dostawca LLM do tagowania (opcjonalnie, Etap B)"
         },
         "detection_provider_id": {
           "title": "Dostawca LLM detekcji"
@@ -39,6 +58,10 @@
         },
         "failover_provider_id": {
           "title": "Zapasowy dostawca LLM (opcjonalnie)"
+        },
+        "tag_only_when_audio": {
+          "title": "Pomijaj tagowanie przy wiadomościach tekstowych",
+          "description": "Zero narzutu dla tekstu; tagowanie uruchamia się dla głosu i po kliknięciu Odsłuchaj."
         }
       }
     }

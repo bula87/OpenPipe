@@ -1,20 +1,36 @@
 {
   "plugin": {
-    "name": "Guardia de idioma",
-    "description": "Detecta el idioma de la respuesta del LLM y la traduce si no coincide con el idioma objetivo."
+    "name": "Guardia de idioma y etiquetador de voz",
+    "description": "Controla el idioma de salida y/o etiqueta fragmentos multilingües (<pl>, <es>, ...) para TTS nativo sin alterar el Markdown del chat."
   },
   "nodes": {
     "language_guard": {
-      "name": "Guardia de idioma",
-      "description": "Aplica un idioma fijo de salida (ej. 'es') o una variable dinámica de ajustes del usuario.",
+      "name": "Guardia de idioma y etiquetador de voz",
+      "description": "Clasificador híbrido A+B para TTS multilingüe (streaming sin retraso) y guardia/traductor de idioma opcional.",
       "ui_category": "Seguridad y calidad",
       "ports": {
         "text_input": "Respuesta",
-        "text_output": "Respuesta verificada"
+        "text_output": "Salida"
       },
       "fields": {
+        "operation_mode": {
+          "title": "Modo de operación",
+          "enumNames": [
+            "Etiquetador para TTS (streaming sin bloqueo, Markdown limpio)",
+            "Solo guardia de idioma (detecta y traduce idioma incorrecto)",
+            "Guardia + Etiquetador para TTS"
+          ]
+        },
+        "tagging_strategy": {
+          "title": "Estrategia de etiquetado de voz",
+          "enumNames": [
+            "Híbrida A+B (local rápido + LLM pequeño en mezcla, respaldo automático)",
+            "Solo local (<5 ms, negritas/tablas/citas, sin LLM)",
+            "Siempre LLM rápido (con respaldo local)"
+          ]
+        },
         "target_language_mode": {
-          "title": "Origen del idioma objetivo",
+          "title": "Origen del idioma principal",
           "enumNames": [
             "Código de idioma estático (abajo)",
             "Desde system_variables.<key>",
@@ -22,14 +38,17 @@
           ]
         },
         "target_language": {
-          "title": "Código de idioma objetivo (ISO-639-1)"
+          "title": "Código de idioma principal (ISO-639-1)"
         },
         "target_language_var": {
           "title": "Clave de variable de contexto / ajustes"
         },
         "preserve_target_language": {
-          "title": "Modo bilingüe: conservar ejemplos del idioma (opcional)",
-          "placeholder": "ej. Spanish (mantiene ejemplos en español al traducir explicaciones)"
+          "title": "Idioma secundario / objetivo (opcional)",
+          "placeholder": "ej. Spanish (o es, en — separados por coma)"
+        },
+        "tagger_provider_id": {
+          "title": "Proveedor LLM rápido para etiquetar (opcional, Etapa B)"
         },
         "detection_provider_id": {
           "title": "Proveedor LLM de detección"
@@ -39,6 +58,10 @@
         },
         "failover_provider_id": {
           "title": "Proveedor LLM de respaldo (opcional)"
+        },
+        "tag_only_when_audio": {
+          "title": "Omitir etiquetado en turnos solo texto",
+          "description": "Sin coste en texto; el etiquetado se ejecuta en turnos de voz y al pulsar Escuchar."
         }
       }
     }

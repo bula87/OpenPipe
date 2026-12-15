@@ -346,7 +346,58 @@ async def speak_chat_message(
         if fo_prov is not None:
             merged_cfg["_failover_provider_config"] = dict(fo_prov.config or {})
 
-    audio_obj, tts_err, _summary = await OpenAITTSPlugin.synthesize_text(config=merged_cfg, text=text)
+    tts_input_override: Optional[str] = None
+    lang_node = next((n for n in nodes if (n.get("data") or {}).get("plugin_type") == "language_guard"), None)
+    if lang_node is not None:
+        lang_cfg = dict(lang_node.get("data") or {})
+        op_mode = str(lang_cfg.get("operation_mode") or "").strip().lower()
+        if not op_mode:
+            op_mode = (
+                "guard_only"
+                if (lang_cfg.get("detection_provider_id") or lang_cfg.get("translation_provider_id"))
+                else "tag_for_tts"
+            )
+        if op_mode in ("tag_for_tts", "guard_and_tag"):
+            from app.plugins.utilities.language_guard.plugin import resolve_guard_languages
+            from app.plugins.utilities.language_guard.tagger import tag_text_hybrid
+            from app.plugins.utilities.user_settings.models import UserSettingsRecord
+
+            us_row = (
+                await db.execute(
+                    select(UserSettingsRecord).where(
+                        UserSettingsRecord.pipeline_id == pipeline.id,
+                        UserSettingsRecord.session_key == session_id,
+                    )
+                )
+            ).scalar_one_or_none()
+            sys_vars: Dict[str, Any] = {}
+            vars_node = next((n for n in nodes if (n.get("data") or {}).get("plugin_type") == "custom_variables"), None)
+            if vars_node:
+                raw_vars = str((vars_node.get("data") or {}).get("variables") or "")
+                for line in raw_vars.splitlines():
+                    if ":" in line:
+                        k, v = line.split(":", 1)
+                        sys_vars[k.strip()] = v.strip()
+            llm_ctx = {
+                "user_settings": dict(us_row.settings_json or {}) if us_row else {},
+                "system_variables": sys_vars,
+            }
+            primary_lang, secondary_langs = resolve_guard_languages(lang_cfg, llm_ctx)
+            tts_input_override, _tag_note = await tag_text_hybrid(
+                text,
+                primary_lang=primary_lang,
+                secondary_langs=secondary_langs,
+                strategy=str(lang_cfg.get("tagging_strategy") or "hybrid"),
+                tagger_provider_id=lang_cfg.get("tagger_provider_id"),
+                failover_provider_id=lang_cfg.get("failover_provider_id"),
+                session_id=session_id,
+            )
+
+    audio_obj, tts_err, _summary = await OpenAITTSPlugin.synthesize_text(
+        config=merged_cfg,
+        text=text,
+        tts_input_override=tts_input_override,
+    )
     if audio_obj is None:
         raise HTTPException(status_code=502, detail=f"TTS synthesis failed: {tts_err or 'Unknown error'}")
 

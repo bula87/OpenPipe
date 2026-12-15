@@ -313,19 +313,37 @@ export const PlaygroundPage: React.FC = () => {
         setServerGeneratingContent(detail.is_generating ? genContent : '');
         setActiveSessionId(detail.id);
         syncUrlSession(detail.id);
-        setMessages(
-          msgList.map((m) => ({
-            id: m.id,
-            role: m.role,
-            content: m.content,
-            runId: m.run_id || undefined,
-            createdAt: m.created_at || null,
-            examResult: (m.metadata_json?.exam_result as ExamResult | undefined) || null,
-            audio: (m.metadata_json?.audio as ChatAudioPayload | undefined) || null,
-            transcript: (m.metadata_json?.transcript as string | undefined) || null,
-            sttLanguage: (m.metadata_json?.stt_language as string | undefined) || null,
-          })),
-        );
+        const mapped: ChatMsg[] = msgList.map((m) => ({
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          runId: m.run_id || undefined,
+          createdAt: m.created_at || null,
+          examResult: (m.metadata_json?.exam_result as ExamResult | undefined) || null,
+          audio: (m.metadata_json?.audio as ChatAudioPayload | undefined) || null,
+          transcript: (m.metadata_json?.transcript as string | undefined) || null,
+          sttLanguage: (m.metadata_json?.stt_language as string | undefined) || null,
+        }));
+        if (silent) {
+          setMessages((prev) =>
+            mapped.map((nextMsg, i) => {
+              const oldMsg = prev[i];
+              if (!oldMsg || oldMsg.role !== nextMsg.role) return nextMsg;
+              // Preserve existing audio object reference (and >2MB in-memory audio) so playing <audio> never resets
+              const preservedAudio =
+                oldMsg.audio?.data && (!nextMsg.audio?.data || oldMsg.audio.data === nextMsg.audio.data)
+                  ? oldMsg.audio
+                  : nextMsg.audio;
+              return {
+                ...nextMsg,
+                audio: preservedAudio,
+                autoPlayAudio: oldMsg.autoPlayAudio,
+              };
+            }),
+          );
+        } else {
+          setMessages(mapped);
+        }
         const lastRun = [...msgList].reverse().find((m) => m.run_id)?.run_id || undefined;
         const mlist = modelList || models;
         const pid = detail.pipeline_id || mlist.find((m) => m.id === detail.model_slug)?.pipeline_id;
@@ -1197,7 +1215,9 @@ export const PlaygroundPage: React.FC = () => {
               )}
 
               {messages.map((m, idx) => {
-                const msgKey = m.id || String(idx);
+                // Keep a stable per-session index key so post-turn silent DB sync (which backfills m.id)
+                // never unmounts an actively playing <AudioBubblePlayer>.
+                const msgKey = `${activeSessionId || 'draft'}:${idx}`;
                 const tsLabel = formatMessageTimestamp(m.createdAt);
                 const showTs = Boolean(tsLabel && revealedTsKey === msgKey);
                 const isLastMsg = idx === messages.length - 1;

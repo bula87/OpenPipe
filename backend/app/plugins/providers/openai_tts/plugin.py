@@ -318,12 +318,16 @@ class OpenAITTSPlugin(BasePlugin):
         config: dict,
         text: str,
         caller_audio: Optional[Dict[str, Any]] = None,
+        tts_input_override: Optional[str] = None,
     ) -> tuple[Optional[Dict[str, Any]], Optional[str], str]:
         """Synthesize text via Primary + Failover TTS providers.
 
         Returns `(audio_dict, error_message, trace_summary)`.
         """
-        speak_text = strip_markdown_for_speech(text) if bool(config.get("strip_markdown", True)) else text
+        if tts_input_override and tts_input_override.strip():
+            speak_text = tts_input_override.strip()
+        else:
+            speak_text = strip_markdown_for_speech(text) if bool(config.get("strip_markdown", True)) else text
         if not speak_text.strip():
             speak_text = text.strip()
 
@@ -512,10 +516,12 @@ class OpenAITTSPlugin(BasePlugin):
                     if bridge is not None:
                         await bridge.push_stage("synthesizing")
 
+                tts_tagged = last_ctx.get("tts_tagged_text")
                 audio_obj, tts_err, _summary = await self.synthesize_text(
                     config=config,
                     text=full_text,
                     caller_audio=caller_audio,
+                    tts_input_override=tts_tagged if isinstance(tts_tagged, str) else None,
                 )
                 tail_ctx = dict(last_ctx)
                 if audio_obj is not None:
@@ -567,10 +573,12 @@ class OpenAITTSPlugin(BasePlugin):
             return out
 
         caller_audio = ctx.get("audio_params") if isinstance(ctx.get("audio_params"), dict) else {}
+        tts_tagged = ctx.get("tts_tagged_text")
         audio_obj, tts_err, summary = await self.synthesize_text(
             config=config,
             text=original_text,
             caller_audio=caller_audio,
+            tts_input_override=tts_tagged if isinstance(tts_tagged, str) else None,
         )
         if audio_obj is not None:
             ctx["output_audio"] = audio_obj

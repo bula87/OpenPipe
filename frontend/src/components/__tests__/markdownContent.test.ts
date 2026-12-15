@@ -25,12 +25,15 @@ describe('renderInlineMarkdown', () => {
     expect(flattenText(out)).toBe('Use por favor to be polite.');
   });
 
-  it('strips inline multilingual TTS language tags cleanly without touching visible text', () => {
+  it('strips inline multilingual TTS language tags cleanly without touching visible text or rich Markdown', () => {
     expect(stripInlineLangTags('Cześć! <es>Hola, me llamo Sofia.</es> Zaczynamy!')).toBe(
       'Cześć! Hola, me llamo Sofia. Zaczynamy!',
     );
     expect(stripInlineLangTags('Try <lang:es>**¿Qué tal?**</lang> and <en>Good morning</en>.')).toBe(
       'Try **¿Qué tal?** and Good morning.',
     );
+    expect(
+      stripInlineLangTags('### <pl>Powitania</pl>\n\n| <es>**Hola**</es> | <pl>Cześć</pl> |'),
+    ).toBe('### Powitania\n\n| **Hola** | Cześć |');
   });
 });

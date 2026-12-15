@@ -102,7 +102,7 @@ curl http://localhost:5173/v1/chat/completions \
 
 | Template | Default Slug | Highlights |
 | :--- | :--- | :--- |
-| **Spanish Teacher (Audio + CEFR Full Showcase)** | `spanish-teacher` | Full voice & text tutor (`universal_stt` + `universal_tts`), strict `<es>`/`<pl>` multilingual voice tags, CEFR `A1→C2` Progression Engine, Welcome Placement Test, dynamic native-language User Settings, Working + Long-Term Memory, Grammar RAG |
+| **Spanish Teacher (Audio + CEFR Full Showcase)** | `spanish-teacher` | Full voice & text tutor (`universal_stt` + Hybrid A+B **Language Guard & Voice Tagger** + `universal_tts`), CEFR `A1→C2` Progression Engine, Welcome Placement Test, dynamic native-language User Settings, Working + Long-Term Memory, Grammar RAG |
 | **Voice Assistant (DIY Alexa)** | `voice-assistant` | End-to-end voice loop (`STT → Persona + Working Memory → LLM → TTS`) accepting both `input_audio` and plain text |
 | **STT & TTS Gateways** | `stt-gateway`, `tts-gateway` | Standalone `/v1/audio/transcriptions`, `/v1/audio/translations`, and `/v1/audio/speech` endpoints for Home Assistant & Open WebUI |
 | **Electronics Store Buying Assistant** | `electronics-advisor` | Consultative buyer journey (Discovery → Needs → Comparison → Recommendation) with Product RAG, Session State & Progression |
@@ -137,7 +137,7 @@ make install
 make dev-backend
 make dev-frontend
 
-# Run backend pytest (47 tests) and frontend Vitest (20 tests)
+# Run backend pytest (51 tests) and frontend Vitest (20 tests)
 make test          # or `make test-docker` to run backend tests inside Docker
 
 # Type-check & build frontend production bundle

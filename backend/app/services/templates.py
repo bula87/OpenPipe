@@ -79,11 +79,9 @@ TEMPLATES: List[Dict[str, Any]] = [
                         "STRICT LANGUAGE PURITY: Write explanations ONLY in {{ user_settings.native_language | default('English') }} "
                         "and target examples ONLY in Spanish — never mix in stray English words when the student's native language is not English "
                         "(translate terms like 'Beginner' or 'Placement Test' into {{ user_settings.native_language | default('English') }}). "
-                        "STRICT VOICE LANGUAGE TAGS: Wrap EVERY text fragment in its exact ISO language tag — "
-                        "wrap every Spanish word, phrase, or sentence in <es>...</es> and every explanation fragment in the student's native language tag "
-                        "(e.g., <pl>...</pl> for Polish, <en>...</en> for English, <de>...</de> for German). "
-                        "Never leave untagged text, never nest tags, and never repeat the same phrase twice inside and outside tags "
-                        "(example for a Polish student: <pl>Słowo</pl> <es>casa</es> <pl>oznacza dom.</pl>)."
+                        "RICH MARKDOWN FORMATTING: Format your written lessons with clean, readable Markdown — "
+                        "use ### headings, **bold** highlights for key Spanish phrases and grammar rules, bullet lists or Markdown tables for vocabulary pairs, "
+                        "and occasional helpful emojis (TTS automatically handles speech cleanup and multilingual voice tagging downstream)."
                     ),
                 ),
                 _node(
@@ -149,7 +147,16 @@ TEMPLATES: List[Dict[str, Any]] = [
                     turn_context_framing="trailing_system",
                 ),
                 _node(
-                    "n_tts", "universal_tts", "middle", 1780, 260,
+                    "n_lang", "language_guard", "middle", 1740, 260,
+                    operation_mode="tag_for_tts",
+                    tagging_strategy="hybrid",
+                    target_language_mode="user_settings",
+                    target_language_var="native_language",
+                    preserve_target_language="Spanish",
+                    tag_only_when_audio=True,
+                ),
+                _node(
+                    "n_tts", "universal_tts", "middle", 1980, 260,
                     response_format="mp3",
                     speed=1.0,
                     strip_markdown=True,
@@ -164,7 +171,7 @@ TEMPLATES: List[Dict[str, Any]] = [
                         "Reply NONE if there are no durable facts."
                     ),
                 ),
-                _node("n_out", "openai_api_egress", "edge_egress", 2040, 260, include_usage=True),
+                _node("n_out", "openai_api_egress", "edge_egress", 2240, 260, include_usage=True),
             ],
             "edges": [
                 _edge("e1", "n_in", "text_output", "n_stt", "audio_input"),
@@ -188,7 +195,8 @@ TEMPLATES: List[Dict[str, Any]] = [
                 _edge("e14", "n_rag", "text_output", "n_merge", "text_input"),
                 _edge("e15", "n_ltm_r", "text_output", "n_merge", "text_input"),
                 _edge("e16", "n_merge", "text_output", "n_llm", "text_input"),
-                _edge("e17", "n_llm", "text_output", "n_tts", "text_input"),
+                _edge("e17", "n_llm", "text_output", "n_lang", "text_input"),
+                _edge("e17_lang", "n_lang", "text_output", "n_tts", "text_input"),
                 _edge("e17_tts", "n_tts", "audio_output", "n_out", "text_input"),
                 _edge("e18", "n_llm", "text_output", "n_wm", "updater_input"),
                 _edge("e19", "n_llm", "text_output", "n_state", "update_input"),
