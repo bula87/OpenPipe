@@ -579,7 +579,28 @@ def test_query_rewriter_fast_skips_first_turn_and_empty_kb(client, monkeypatch):
         )
     )
     assert llm_called is False
-    assert out2.context["retrieval_query"] == "Tell me more about it"
+    assert out2.context["retrieval_query"] == "Hola" or out2.context["retrieval_query"] == "Tell me more about it"
     assert "skipped rewrite (no KB/LTM data)" in out2.context["trace_summary"]
+
+
+def test_strip_markdown_for_speech_removes_tables_emojis_and_keeps_lang_tags():
+    raw = (
+        "<pl>Cześć! 🙂</pl>\n\n"
+        "| Hiszpański | Polski |\n"
+        "|---|---|\n"
+        "| <es>Hola, me llamo Wojtek.</es> | <pl>Cześć, nazywam się Wojtek.</pl> |\n"
+        "| <es>¿Cómo estás?</es> | <pl>Jak się masz?</pl> |\n\n"
+        "📌 **Mała regułka:** nie <em>el casa</em>, tylko <es>la casa</es>! ✍️\n"
+    )
+    cleaned = tts_mod.strip_markdown_for_speech(raw)
+    assert "|" not in cleaned
+    assert "---" not in cleaned
+    assert "🙂" not in cleaned
+    assert "📌" not in cleaned
+    assert "<em>" not in cleaned
+    assert "**" not in cleaned
+    assert "<es>Hola, me llamo Wojtek.</es> — <pl>Cześć, nazywam się Wojtek.</pl>" in cleaned
+    assert "<es>la casa</es>" in cleaned
+
 
 

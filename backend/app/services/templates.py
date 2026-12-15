@@ -69,9 +69,14 @@ TEMPLATES: List[Dict[str, Any]] = [
                         "{% if user_settings.ignore_accents %}Ignore minor missing Spanish accents (á, é, í, ó, ú, ñ) and inverted ¿/¡ punctuation since the user's keyboard may not have them. {% endif %}"
                         "Gently correct grammar mistakes with a short clear rule, give 1-2 natural examples, "
                         "and end with a short interactive prompt so the student keeps practicing. "
-                        "For native multilingual voice synthesis, wrap every Spanish word, phrase, or example sentence "
-                        "in <es>...</es> tags (for example: <es>Hola, me llamo Sofia.</es> — never wrap explanations "
-                        "in the student's native language inside <es> tags)."
+                        "STRICT LANGUAGE PURITY: Write explanations ONLY in {{ user_settings.native_language | default('English') }} "
+                        "and target examples ONLY in Spanish — never mix in stray English words when the student's native language is not English "
+                        "(translate terms like 'Beginner' or 'Placement Test' into {{ user_settings.native_language | default('English') }}). "
+                        "STRICT VOICE LANGUAGE TAGS: Wrap EVERY text fragment in its exact ISO language tag — "
+                        "wrap every Spanish word, phrase, or sentence in <es>...</es> and every explanation fragment in the student's native language tag "
+                        "(e.g., <pl>...</pl> for Polish, <en>...</en> for English, <de>...</de> for German). "
+                        "Never leave untagged text, never nest tags, and never repeat the same phrase twice inside and outside tags "
+                        "(example for a Polish student: <pl>Słowo</pl> <es>casa</es> <pl>oznacza dom.</pl>)."
                     ),
                 ),
                 _node(
