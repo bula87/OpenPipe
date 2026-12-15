@@ -972,6 +972,7 @@ async def _handle_audio_stt(
             "stt_task": task,
             "stt_language": (language or "").strip() or None,
             "stt_prompt": (prompt or "").strip() or None,
+            "stt_response_format": (response_format or "json").strip().lower(),
         },
     )
     if err is not None or bridge is None:

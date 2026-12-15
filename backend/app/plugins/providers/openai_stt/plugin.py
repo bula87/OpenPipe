@@ -359,9 +359,11 @@ class OpenAISTTPlugin(BasePlugin):
             if api_key:
                 headers["Authorization"] = f"Bearer {api_key}"
 
+            req_fmt = str(ctx.get("stt_response_format") or "json").strip().lower()
+            upstream_fmt = "verbose_json" if req_fmt == "verbose_json" else "json"
             form_data: Dict[str, str] = {
                 "model": model,
-                "response_format": "verbose_json",
+                "response_format": upstream_fmt,
             }
             if task == "transcribe" and language and language.lower() != "auto":
                 form_data["language"] = language
