@@ -69,9 +69,9 @@ def build_progression_manifest() -> PluginManifest:
                         "welcome_test_question_count": {
                             "type": "integer",
                             "title": "Welcome Placement Test Questions",
-                            "default": 5,
+                            "default": 6,
                             "minimum": 2,
-                            "maximum": 10,
+                            "maximum": 12,
                             "ui:visible_when": {"field": "enable_welcome_test", "equals": True},
                         },
                         "enable_step_plan": {
@@ -83,9 +83,9 @@ def build_progression_manifest() -> PluginManifest:
                         "steps_per_stage": {
                             "type": "integer",
                             "title": "Steps per Stage Plan",
-                            "default": 5,
+                            "default": 10,
                             "minimum": 2,
-                            "maximum": 10,
+                            "maximum": 12,
                             "ui:visible_when": {"field": "enable_step_plan", "equals": True},
                         },
                         "enable_teach_and_check_phases": {
@@ -129,9 +129,9 @@ def build_progression_manifest() -> PluginManifest:
                         "step_test_question_count": {
                             "type": "integer",
                             "title": "Step Mini-Test Questions",
-                            "default": 3,
+                            "default": 4,
                             "minimum": 1,
-                            "maximum": 6,
+                            "maximum": 8,
                             "ui:visible_when": {"field": "allow_test_step_skip", "equals": True},
                         },
                         "step_test_pass_score": {
@@ -234,9 +234,9 @@ def build_progression_manifest() -> PluginManifest:
                         "test_question_count": {
                             "type": "integer",
                             "title": "Questions per Stage Exam",
-                            "default": 4,
+                            "default": 6,
                             "minimum": 1,
-                            "maximum": 10,
+                            "maximum": 12,
                         },
                         "test_pass_score": {
                             "type": "integer",

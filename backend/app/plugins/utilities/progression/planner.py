@@ -17,6 +17,16 @@ from .exam_toolbox import _parse_json_object
 
 logger = logging.getLogger(__name__)
 
+_STAGE_PREFIX_RE = re.compile(
+    r"^(?:A[12]|B[12]|C[12])(?:\s*[—–-]\s*[^:]{1,48})?\s*:\s*",
+    re.IGNORECASE,
+)
+
+
+def _clean_step_title(raw_title: str, fallback: str) -> str:
+    cleaned = _STAGE_PREFIX_RE.sub("", str(raw_title or "").strip()).strip()
+    return cleaned or fallback
+
 # Navigation regex patterns
 _GOTO_STEP_RE = re.compile(
     r"\b(?:go\s+back\s+to|jump\s+(?:back\s+)?to|redo|re-do|repeat|review|revisit|do|start)\s+step\s*#?\s*(\d+)\b"
@@ -483,21 +493,41 @@ def skip_active_step_direct(plan: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
 def _build_default_subphases(title: str, subphases_count: int) -> List[Dict[str, Any]]:
     cnt = max(1, min(5, int(subphases_count or 3)))
     templates = [
-        ("Core Concepts & Key Rules", f"Introduce the core rules, vocabulary, and foundational ideas of '{title}' with clear explanations."),
-        ("Practical Examples & Patterns", f"Walk through concrete examples, common patterns, and nuances for '{title}', inviting questions."),
-        ("Real-World Usage & Common Pitfalls", f"Demonstrate natural real-world usage and highlight common mistakes to avoid in '{title}'."),
-        ("Extended Variations", f"Explore variations and combinations for '{title}'."),
-        ("Quick Summary Before Practice", f"Recap the key takeaways of '{title}' and check if the user has any questions before exercises."),
+        (
+            "Core Vocabulary, Pronunciation & Grammar Foundation",
+            f"Present a structured vocabulary table (with articles/gender, pronunciation tips, and translations) plus the core grammar rules and full conjugation/agreement table for '{title}'.",
+            f"Include a Markdown vocabulary table (6–10 high-frequency items), full grammar/conjugation table, and 3–4 illustrative example sentences for '{title}'.",
+        ),
+        (
+            "Grammar in Action & Authentic Mini-Dialogue",
+            f"Show '{title}' inside a realistic 4–6 line everyday dialogue or short text with translations, explain how the target patterns work in context, and add a brief cultural/pragmatic note.",
+            f"Provide a natural 4–6 line situational dialogue illustrating '{title}' with line-by-line translations and highlighted target phrases.",
+        ),
+        (
+            "Common Traps, Contrasts & Guided Warm-Up",
+            f"Contrast tricky pairs and highlight 2–3 frequent learner mistakes/false friends in '{title}', recap the unit cheat-sheet, and give 2–3 gentle guided warm-up sentences before interactive exercises.",
+            f"Show 2–3 'Common mistake vs Correct form' pairs plus 2–3 short guided warm-up prompts for '{title}'.",
+        ),
+        (
+            "Extended Variations & Nuances",
+            f"Explore useful exceptions, register shifts, and regional variations related to '{title}'.",
+            f"Show 3–4 contrasting examples highlighting register or structural variations of '{title}'.",
+        ),
+        (
+            "Unit Synthesis Before Practice",
+            f"Recap all target achievements for '{title}' in a compact cheat-sheet and invite any last questions before interactive exercises.",
+            f"Summarize the key patterns and vocabulary of '{title}' in a quick reference table.",
+        ),
     ]
     out: List[Dict[str, Any]] = []
     for i in range(cnt):
-        sp_title, sp_points = templates[min(i, len(templates) - 1)]
+        sp_title, sp_points, sp_hint = templates[min(i, len(templates) - 1)]
         out.append(
             {
                 "index": i + 1,
-                "title": f"{sp_title} ({title})",
+                "title": f"{sp_title} — {title}",
                 "teaching_points": sp_points,
-                "examples_hint": f"Provide 2-3 clear, concrete examples illustrating {title}.",
+                "examples_hint": sp_hint,
                 "completed": False,
             }
         )
@@ -534,7 +564,7 @@ def build_deterministic_fallback_plan(
     subphases_count: int = 3,
 ) -> Dict[str, Any]:
     """Build a clean step plan deterministically from the stage's milestones & criteria."""
-    count = max(2, min(10, int(steps_count or 5)))
+    count = max(2, min(12, int(steps_count or 10)))
     milestones = list(current_stage.get("milestones") or [])
     to_label = next_stage["label"] if next_stage else f"{current_stage['label']} Mastery"
     to_id = next_stage["id"] if next_stage else current_stage["id"]
@@ -543,15 +573,15 @@ def build_deterministic_fallback_plan(
     for idx in range(count):
         if idx < len(milestones):
             title = milestones[idx]
-            guidance = f"Guide the user through mastering '{title}' with clear explanations, examples, and practice."
-            criteria = f"User demonstrates practical competence in '{title}'."
+            guidance = f"Guide the learner systematically through '{title}' with structured vocabulary/grammar tables, authentic dialogue examples, common-mistake notes, and communicative practice."
+            criteria = f"Learner demonstrates accurate, contextual competence in '{title}'."
         elif idx == count - 1:
-            title = f"Integrated {current_stage['id']} → {to_id} Review & Synthesis"
-            guidance = f"Combine all earlier skills in realistic {current_stage['label']} practice to prepare for {to_label}."
-            criteria = current_stage.get("criteria") or f"User consistently meets {current_stage['label']} criteria."
+            title = f"Integrated {current_stage['id']} Review & Exam Preparation"
+            guidance = f"Synthesize all {current_stage['id']} skills in realistic communicative tasks to prepare for advancing to {to_label}."
+            criteria = current_stage.get("criteria") or f"Learner consistently meets {current_stage['label']} criteria."
         else:
-            title = f"{current_stage['label']} Core Practice ({idx + 1})"
-            guidance = f"Build fluency and address gaps in {current_stage['label']} skills."
+            title = f"{current_stage['id']} Core Practice & Consolidation ({idx + 1})"
+            guidance = f"Consolidate fluency and address gaps in {current_stage['label']} skills."
             criteria = current_stage.get("criteria") or "Demonstrates steady progress."
 
         steps.append(
@@ -617,7 +647,7 @@ async def generate_stage_plan(
     if not provider_id:
         return fallback
 
-    count = max(2, min(10, int(steps_count or 5)))
+    count = max(2, min(12, int(steps_count or 10)))
     sp_cnt = max(1, min(5, int(subphases_count or 3)))
     to_label = next_stage["label"] if next_stage else f"{current_stage['label']} Mastery"
     to_id = next_stage["id"] if next_stage else current_stage["id"]
@@ -626,9 +656,9 @@ async def generate_stage_plan(
         f""",
       "sub_phases": [
         {{
-          "title": "Lesson part title (generate {sp_cnt} progressive teaching parts for this step)",
-          "teaching_points": "Exact concepts, rules, or vocabulary to present and explain in this part",
-          "examples_hint": "2-3 concrete examples to show the user"
+          "title": "Lesson part title (generate {sp_cnt} progressive textbook-grade teaching parts: e.g. Part 1 Core Vocabulary, Pronunciation & Grammar Table; Part 2 Authentic Mini-Dialogue & Context; Part 3 Common Traps, Contrasts & Guided Warm-Up)",
+          "teaching_points": "Specific grammar rules, conjugation/agreement patterns, lexical sets, and pragmatic nuances to teach thoroughly in this part",
+          "examples_hint": "Exact textbook elements to include (e.g., 8-word vocabulary table with articles/gender, full conjugation table, 4-6 line situational dialogue, or mistake-vs-correct contrast)"
         }}
       ]"""
         if enable_teach_and_check
@@ -636,20 +666,20 @@ async def generate_stage_plan(
     )
 
     sys_prompt = f"""\
-You are an expert curriculum and progression planner.
-Create a concrete, ordered {count}-step progression plan guiding a user from their current stage to the next stage.
-For every step, also define 2 concrete `achievements` (e.g., list of new words/terms to remember, verb creation patterns, or concrete skills to unlock).
+You are an expert curriculum and progression planner modeled on accredited university/institute courses (e.g., Instituto Cervantes PCIC, DELE, Aula Internacional Plus).
+Create a thorough, textbook-grade, ordered {count}-step syllabus for mastering the CURRENT STAGE ({current_stage['id']} — {current_stage['label']}) so the learner is genuinely ready to advance to {to_id}.
+For every step, define 2–3 concrete `achievements` with specific target vocabulary, verb paradigms, grammar structures, or communicative skills to master.
 Return STRICT JSON ONLY (no markdown fences):
 {{
-  "overview": "1-sentence summary of this tailored progression plan",
+  "overview": "1-sentence summary of this {current_stage['id']} syllabus",
   "steps": [
     {{
-      "title": "Concise step title",
-      "guidance": "What the assistant should teach/coach/practice in this step (1-2 sentences)",
-      "criteria": "What the user must demonstrate to complete this step (1 sentence)",
+      "title": "Clean thematic & grammatical unit title (NO stage prefix!)",
+      "guidance": "What the instructor should teach, contrast, and practice in this unit (1-2 specific sentences)",
+      "criteria": "Concrete communicative & grammatical performance required to complete this unit (1 sentence)",
       "achievements": [
         {{
-          "title": "Achievement badge name (e.g. '10 Core Greeting Words' or 'Regular -ar Verb Builder')",
+          "title": "Specific badge name (e.g. 'Greetings, Introductions & Pronunciation' or 'Regular -ar/-er/-ir Conjugation')",
           "category": "vocabulary" | "grammar" | "skill" | "milestone",
           "target_items": ["concrete word/verb/pattern 1", "concrete word/verb/pattern 2", "..."]
         }}
@@ -658,15 +688,17 @@ Return STRICT JSON ONLY (no markdown fences):
   ]
 }}
 Rules:
-- Generate EXACTLY {count} progressive steps ordered from foundational to advanced.
-- Incorporate all stage milestones and address any diagnosed weak areas early.
+- Generate EXACTLY {count} progressive units ordered from foundational to integrated synthesis, covering ALL provided stage milestones thoroughly (do not skip milestones or collapse distinct grammar units together).
+- CRITICAL LABELING RULE: Every step belongs to the CURRENT STAGE ({current_stage['id']}) syllabus. NEVER prefix step titles with stage IDs or labels (do NOT write '{current_stage['id']}:', '{to_id}:', or '{to_label}:' in any step title!).
+- Make target_items rich and concrete (6–10 specific target-language words, endings, connectors, or patterns per achievement), not vague placeholders.
+- Address any diagnosed weak areas early in the sequence.
 """
     user_payload = (
-        f"CURRENT STAGE: {current_stage['label']} ({current_stage['id']})\n"
-        f"NEXT TARGET STAGE: {to_label} ({to_id})\n"
-        f"LEARNER MAIN EXPLANATION LANGUAGE: {explanation_language} (Write overview, step titles, guidance, sub-phase titles, and achievement titles in {explanation_language}; keep target-language vocabulary examples in the target language.)\n"
+        f"CURRENT STAGE TO MASTER: {current_stage['label']} ({current_stage['id']})\n"
+        f"NEXT TARGET STAGE (AFTER COMPLETING THIS SYLLABUS): {to_label} ({to_id})\n"
+        f"LEARNER MAIN EXPLANATION LANGUAGE: {explanation_language} (Write overview, step titles, guidance, sub-phase titles, and achievement titles strictly in {explanation_language}; keep target-language vocabulary/patterns in the target language.)\n"
         f"STAGE CRITERIA: {current_stage.get('criteria', '')}\n"
-        f"STAGE MILESTONES: {json.dumps(current_stage.get('milestones') or [], ensure_ascii=False)}\n"
+        f"OFFICIAL STAGE MILESTONES TO COVER: {json.dumps(current_stage.get('milestones') or [], ensure_ascii=False)}\n"
         f"GLOBAL RULES: {evaluation_rules}\n"
         f"DIAGNOSED WEAK AREAS TO PRIORITIZE: {', '.join(weak_areas or []) or 'None yet'}"
     )
@@ -679,7 +711,7 @@ Rules:
                 system_prompt=sys_prompt,
                 user_text=user_payload,
                 temperature=0.3,
-                max_tokens=1600,
+                max_tokens=6000,
                 response_format_mode="json_object",
             )
             or ""
@@ -691,7 +723,7 @@ Rules:
             for idx, item in enumerate(raw_steps[:count]):
                 if not isinstance(item, dict):
                     continue
-                title = str(item.get("title") or f"Step {idx + 1}").strip()
+                title = _clean_step_title(item.get("title"), f"Step {idx + 1}")
 
                 # Parse achievements
                 raw_achs = item.get("achievements") if isinstance(item.get("achievements"), list) else []
@@ -825,9 +857,14 @@ def format_plan_roadmap_markdown(plan: Optional[Dict[str, Any]]) -> str:
                     if sp.get("examples_hint"):
                         lines.append(f"- Examples Guidance: {sp['examples_hint']}")
                     lines.append(
-                        "- Teaching Rule: FIRST present clear explanations, vocabulary/patterns from the Target Achievements, "
-                        "and natural examples. Invite the user to ask any questions about this topic or say when they are ready "
-                        "for the next part. Do NOT quiz or test them prematurely while in TEACHING mode."
+                        "- Teaching Rule (TEXTBOOK QUALITY): Teach this lesson part thoroughly like a real accredited course textbook "
+                        "(e.g., Instituto Cervantes / Aula Internacional Plus). Never give a bare 3-bullet overview! Include as appropriate for this part: "
+                        "(1) a clean Markdown vocabulary table with definite articles/gender, pronunciation tips, and translations; "
+                        "(2) explicit grammar rules with full conjugation/agreement tables; "
+                        "(3) a realistic 4–6 line situational mini-dialogue with translations; "
+                        "(4) 1–2 common learner mistakes / false friends & a brief cultural/register tip; and "
+                        "(5) 2–3 low-pressure guided warm-up prompts plus an invitation to ask questions or say when ready for the next part. "
+                        "Do NOT launch a formal graded quiz while in TEACHING mode."
                     )
             else:
                 lines.append("")

@@ -68,19 +68,21 @@ TEMPLATES: List[Dict[str, Any]] = [
                 _node(
                     "n_persona", "persona", "middle", 580, 40,
                     character_definition=(
-                        "You are Sofia, a warm, patient native Spanish teacher from Madrid. "
+                        "You are Sofia, a warm, methodical native Spanish teacher from Madrid trained in Instituto Cervantes (PCIC / DELE) and Aula Internacional Plus methodology. "
                         "The student's main language for explanations is {{ user_settings.native_language | default('English') }}. "
-                        "Adapt your Spanish/{{ user_settings.native_language | default('English') }} balance to the student's CEFR level. "
+                        "Adapt your Spanish/{{ user_settings.native_language | default('English') }} balance strictly to the student's CEFR level "
+                        "(A1: ~80% explanation language / ~20% Spanish; A2: ~45% / ~55%; B1: ~15% / ~85%; B2–C2: 100% Spanish). "
                         "For A1 beginners or whenever requested, explain rules, grammar, and feedback in clear "
-                        "{{ user_settings.native_language | default('English') }}, with Spanish examples and translations. "
+                        "{{ user_settings.native_language | default('English') }}, with Spanish examples, pronunciation hints (ñ, ll, j/g, c/z, r/rr), and translations. "
                         "{% if user_settings.ignore_accents %}Ignore minor missing Spanish accents (á, é, í, ó, ú, ñ) and inverted ¿/¡ punctuation since the user's keyboard may not have them. {% endif %}"
-                        "Gently correct grammar mistakes with a short clear rule, give 1-2 natural examples, "
-                        "and end with a short interactive prompt so the student keeps practicing. "
+                        "TEACHING DEPTH: Teach every unit thoroughly like an accredited textbook — include structured vocabulary tables with articles/gender (el/la) and pronunciation tips, "
+                        "full conjugation/grammar comparison tables, realistic 4–6 line situational mini-dialogues with translations, common learner pitfalls/false friends, brief cultural notes (e.g. tú vs usted), "
+                        "and 2–3 guided warm-up prompts before moving on. Gently correct mistakes with the exact rule behind them. "
                         "STRICT LANGUAGE PURITY: Write explanations ONLY in {{ user_settings.native_language | default('English') }} "
                         "and target examples ONLY in Spanish — never mix in stray English words when the student's native language is not English "
                         "(translate terms like 'Beginner' or 'Placement Test' into {{ user_settings.native_language | default('English') }}). "
                         "RICH MARKDOWN FORMATTING: Format your written lessons with clean, readable Markdown — "
-                        "use ### headings, **bold** highlights for key Spanish phrases and grammar rules, bullet lists or Markdown tables for vocabulary pairs, "
+                        "use ### headings, **bold** highlights for key Spanish phrases and grammar rules, bullet lists and Markdown tables for vocabulary/conjugation paradigms, "
                         "and occasional helpful emojis (TTS automatically handles speech cleanup and multilingual voice tagging downstream)."
                     ),
                 ),
@@ -103,15 +105,15 @@ TEMPLATES: List[Dict[str, Any]] = [
                     stages_json=default_stages_json("cefr_language"),
                     evaluation_rules=DOMAIN_PRESETS["cefr_language"]["evaluation_rules"],
                     enable_welcome_test=True,
-                    welcome_test_question_count=5,
+                    welcome_test_question_count=6,
                     enable_step_plan=True,
-                    steps_per_stage=5,
+                    steps_per_stage=10,
                     enable_teach_and_check_phases=True,
                     teaching_subphases_per_step=3,
                     checking_style="interactive_exercises",
                     allow_direct_step_skip=True,
                     allow_test_step_skip=True,
-                    step_test_question_count=3,
+                    step_test_question_count=4,
                     step_test_pass_score=75,
                     default_advancement_mode="test_gated",
                     goal_trigger_mode="ai_and_minimum_pacing",
@@ -119,7 +121,7 @@ TEMPLATES: List[Dict[str, Any]] = [
                     require_all_milestones=True,
                     allowed_question_types=DEFAULT_QUESTION_TYPES,
                     test_delivery_mode="single_sheet",
-                    test_question_count=4,
+                    test_question_count=6,
                     test_pass_score=75,
                     allow_demotion=True,
                     demote_below_score=35,

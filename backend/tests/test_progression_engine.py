@@ -956,3 +956,34 @@ def test_two_stage_teaching_subphases_checking_exercises_and_achievements(client
     assert st["plan"]["active_step_index"] == 2
     assert st["plan"]["steps"][1]["step_mode"] == "teaching"
     assert st["plan"]["steps"][1]["active_subphase_index"] == 1
+
+
+def test_cefr_spanish_curriculum_depth_and_stage_prefix_sanitizer():
+    from app.plugins.utilities.progression import planner as prog_planner
+
+    cefr = DOMAIN_PRESETS["cefr_language"]
+    assert cefr["steps_per_stage"] == 10
+    by_id = {s["id"]: s for s in cefr["stages"]}
+    assert list(by_id.keys()) == ["A1", "A2", "B1", "B2", "C1", "C2"]
+    for lvl in ("A1", "A2", "B1", "B2"):
+        assert len(by_id[lvl]["milestones"]) >= 10
+        assert by_id[lvl]["test_instructions"]
+    assert len(by_id["C1"]["milestones"]) >= 8
+    assert len(by_id["C2"]["milestones"]) >= 6
+
+    # Deterministic 10-step A1 plan maps cleanly across all 10 PCIC/DELE A1 units
+    plan = prog_planner.build_deterministic_fallback_plan(
+        current_stage=by_id["A1"],
+        next_stage=by_id["A2"],
+        steps_count=10,
+        enable_teach_and_check=True,
+        subphases_count=3,
+    )
+    assert len(plan["steps"]) == 10
+    assert all(len(st["sub_phases"]) == 3 for st in plan["steps"])
+
+    # Defensive step title cleaner strips erroneous stage prefixes like "A2 — Elementarny:"
+    assert prog_planner._clean_step_title("A2 — Elementarny: Czasowniki regularne", "Step 2") == "Czasowniki regularne"
+    assert prog_planner._clean_step_title("A1: Powitania", "Step 1") == "Powitania"
+    assert prog_planner._clean_step_title("Ser vs estar vs hay", "Step 6") == "Ser vs estar vs hay"
+

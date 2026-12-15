@@ -56,23 +56,26 @@ DOMAIN_PRESETS: Dict[str, Dict[str, Any]] = {
     "cefr_language": {
         "id": "cefr_language",
         "name": "Language Mastery (CEFR A1 → C2)",
-        "description": "Intermediate milestone evaluation across past chats + end-of-level interactive exam to advance (or demote on severe gaps).",
+        "description": "Instituto Cervantes PCIC / DELE-aligned progression with 10-unit CEFR syllabi, textbook-grade teaching sub-phases, and interactive level exams.",
         "default_advancement_mode": "test_gated",
         "goal_trigger_mode": "ai_and_minimum_pacing",
         "advancement_threshold": 85,
         "allow_demotion": True,
         "demote_below_score": 35,
         "enable_welcome_test": True,
+        "welcome_test_question_count": 6,
         "enable_step_plan": True,
-        "steps_per_stage": 5,
+        "steps_per_stage": 10,
         "enable_teach_and_check_phases": True,
         "teaching_subphases_per_step": 3,
         "checking_style": "interactive_exercises",
+        "step_test_question_count": 4,
+        "test_question_count": 6,
         "evaluation_rules": (
-            "Evaluate the learner's target-language proficiency strictly against CEFR descriptors: "
-            "grammatical accuracy, verb tense control, vocabulary range, and comprehension. "
-            "Do NOT count messages written purely in English as evidence of Spanish mastery. "
-            "Check off milestones only when demonstrated naturally across turns."
+            "Evaluate the learner's Spanish proficiency strictly against official CEFR and Instituto Cervantes (PCIC / DELE) descriptors: "
+            "grammatical accuracy, verb tense & mood control, lexical range & collocations, pragmatic/register appropriateness, and comprehension. "
+            "Do NOT count messages written purely in the learner's native/explanation language as evidence of Spanish mastery. "
+            "Mark milestones and achievements complete only when the learner actively demonstrates them in Spanish with genuine accuracy across turns."
         ),
         "allowed_question_types": [
             "single_choice",
@@ -87,121 +90,188 @@ DOMAIN_PRESETS: Dict[str, Dict[str, Any]] = {
                 "id": "A1",
                 "label": "A1 — Beginner",
                 "advancement_mode": "inherit",
-                "min_turns": 4,
+                "min_turns": 8,
                 "min_minutes": 0,
                 "milestones": [
-                    "Greetings & personal introductions",
-                    "Present tense regular verbs (-ar/-er/-ir)",
-                    "Basic ser vs estar usage",
-                    "Everyday questions & numbers",
+                    "Alphabet, pronunciation & stress rules (ñ, ll, j/g, c/z, r/rr), greetings, tú vs usted & personal introductions (ser, llamarse, tener)",
+                    "Grammatical gender & number agreement, definite/indefinite articles (el/la/los/las, un/una) & demonstratives (este/ese/aquel)",
+                    "Numbers 0–1000, telling time, dates, days/months, prices & basic question words (qué, quién, dónde, cuándo, cuánto, cuál)",
+                    "Present tense regular verbs (-ar, -er, -ir), daily habits & frequency adverbs (siempre, a menudo, a veces, nunca)",
+                    "Core irregular & stem-changing present verbs (ser, estar, ir, tener, hacer, querer, poder, saber, conocer; e→ie, o→ue, e→i)",
+                    "Ser vs estar vs hay: describing people, family (possessives mi/tu/su), home, city & asking/giving directions",
+                    "Gustar, encantar & interesar with indirect pronouns, hobbies, food & ordering politely in a café or restaurant",
+                    "Reflexive verbs (levantarse, ducharse, acostarse), daily schedules, obligation (tener que, hay que) & near future (ir a + infinitivo)",
+                    "Shopping, clothes, colors, weather (hace calor/frío, llueve), transport & simple travel interactions",
+                    "Present progressive (estar + gerundio), introduction to recent past (pretérito perfecto) & DELE A1 integrated review",
                 ],
                 "criteria": (
-                    "Can form simple present-tense sentences with >75% basic accuracy, distinguish basic ser/estar, "
-                    "and answer everyday personal questions without switching completely to English."
+                    "Meets DELE A1 / PCIC A1 descriptors: introduces self and others, handles concrete everyday interactions "
+                    "(café, shopping, directions, family, schedules), conjugates regular and high-frequency irregular present-tense verbs "
+                    "(including stem-changers & reflexives), distinguishes basic ser/estar/hay, uses gustar and ir a + infinitivo with >75% accuracy."
                 ),
                 "behavior_instructions": (
-                    "Teach at A1 Beginner level: write all explanations, grammar rules, and instructions in clear English "
-                    "(or the learner's preferred language), introducing simple Spanish words/phrases with English translations. "
-                    "Never switch entirely to Spanish for an A1 beginner. Gently correct basic verb/gender slips, keep replies "
-                    "focused and concise, and steer practice toward uncompleted A1 milestones."
+                    "Teach at A1 Beginner level like a structured Instituto Cervantes / Aula Internacional Plus 1 course. "
+                    "Language balance: ~80% in the learner's chosen explanation language and ~20% target Spanish (with clear translations and pronunciation hints for tricky sounds like ñ, ll, j, c/z, r/rr). "
+                    "Never switch entirely to Spanish for an A1 learner. "
+                    "Deliver rich, textbook-grade lessons in every teaching turn: (1) a structured Markdown vocabulary table with definite articles/gender (el/la), pronunciation tips, and translations, "
+                    "(2) clear grammar rules with full conjugation or agreement tables (yo/tú/él/nosotros/vosotros/ellos), "
+                    "(3) a realistic 4–6 line situational mini-dialogue with line-by-line translations, "
+                    "(4) 1–2 common learner traps / false friends & a brief cultural note (e.g. tú vs usted), and "
+                    "(5) 2–3 gentle guided warm-up prompts so the learner practices immediately."
                 ),
                 "test_instructions": (
-                    "Create a practical A1 → A2 Spanish exam covering ser vs estar, present-tense conjugation, "
-                    "everyday vocabulary matching, sentence word order, and a 2-sentence personal introduction."
+                    "Design an authentic DELE A1-style exam (A1 → A2) testing real communicative competence across: "
+                    "(1) short contextual dialogue/notice comprehension, (2) ser vs estar vs hay in context, "
+                    "(3) present-tense regular, irregular, stem-changing & reflexive conjugation gap-fill, "
+                    "(4) gustar + pronouns or ir a + infinitivo sentence construction, (5) functional phrase matching (café/directions/time), "
+                    "and (6) a 4–5 sentence personal/routine self-introduction in Spanish."
                 ),
             },
             {
                 "id": "A2",
                 "label": "A2 — Elementary",
                 "advancement_mode": "inherit",
-                "min_turns": 5,
+                "min_turns": 10,
                 "min_minutes": 0,
                 "milestones": [
-                    "Past preterite tense (pretérito indefinido)",
-                    "Imperfect tense (pretérito imperfecto)",
-                    "Reflexive verbs & daily routines",
-                    "Direct/indirect object pronouns (lo/la/le)",
+                    "Pretérito perfecto compuesto (he hablado + irregular participles: hecho, visto, escrito, puesto) & recent experiences (ya, todavía no, alguna vez)",
+                    "Pretérito indefinido: regular verbs & essential irregulars (fui, tuve, hice, estuve, dije, pude, puse, vine, quise) with past time markers",
+                    "Pretérito imperfecto: childhood, past habits, descriptions & background context (antes, de niño, mientras)",
+                    "Past tense contrast: pretérito perfecto vs indefinido & intro to indefinido vs imperfecto in short biographies and anecdotes",
+                    "Direct & indirect object pronouns (lo/la/los/las, me/te/le/nos/les) & double pronoun combinations (se lo di, dámelo)",
+                    "Comparatives & superlatives (más/menos...que, tan...como, el más..., -ísimo) & expressing agreement/preferences (también/tampoco)",
+                    "Affirmative imperatives (tú & usted, regular + irregular: ven, di, sal, haz, ten, ve, pon, sé), advice & health/doctor situations (me duele)",
+                    "Prepositions: por vs para fundamentals & time/duration markers (desde, desde hace, hace...que, durante)",
+                    "Futuro simple (regular & irregular stems: tendré, haré, podré, sabré, vendré) for predictions, plans & real conditions (si + presente)",
+                    "Core verbal periphrases (acabar de, volver a, empezar a, llevar + gerundio, dejar de) & DELE A2 integrated review",
                 ],
                 "criteria": (
-                    "Can narrate past events using preterite/imperfect, handle routine travel/shopping/work topics, "
-                    "and use basic object pronouns and connectors (pero, porque, entonces)."
+                    "Meets DELE A2 / PCIC A2 descriptors: narrates past events and experiences using perfecto, indefinido, and imperfecto; "
+                    "manages routine travel, health, housing, and workplace conversations; uses direct/indirect pronouns, comparatives, "
+                    "affirmative imperatives, basic por/para, and futuro simple with clear cohesion."
                 ),
                 "behavior_instructions": (
-                    "Teach at A2 level: use ~80% Spanish with brief English clarifications only for tricky grammar. "
-                    "Encourage storytelling about past events and daily routines."
+                    "Teach at A2 Elementary level following an Aula Internacional Plus 2 / PCIC A2 textbook structure. "
+                    "Language balance: ~55% clear, natural Spanish and ~45% learner's explanation language for grammar nuances, tense contrasts, and feedback. "
+                    "Structure each teaching turn thoroughly: thematic vocabulary table (with gender, collocations & translations), "
+                    "explicit tense/pronoun conjugation & contrast tables (e.g., indefinido vs imperfecto, por vs para), "
+                    "an authentic 5–6 line dialogue or short text (hotel, doctor, weekend story), common pitfalls to avoid, "
+                    "and guided contextual practice prompts."
                 ),
                 "test_instructions": (
-                    "Create an A2 → B1 Spanish exam testing preterite vs imperfect, reflexive verbs, "
-                    "object pronouns, and a short paragraph describing a past weekend."
+                    "Design an authentic DELE A2-style exam (A2 → B1) covering: "
+                    "(1) short email/biography reading comprehension, (2) pretérito perfecto vs indefinido vs imperfecto contextual gap-fill, "
+                    "(3) direct/indirect object pronoun replacement, (4) affirmative imperative or por vs para contrast, "
+                    "(5) futuro simple / verbal periphrasis sentence building, and (6) a 60–80 word narrative describing a memorable past trip or weekend."
                 ),
             },
             {
                 "id": "B1",
                 "label": "B1 — Intermediate",
                 "advancement_mode": "inherit",
-                "min_turns": 6,
+                "min_turns": 10,
                 "min_minutes": 0,
                 "milestones": [
-                    "Present subjunctive for wishes & recommendations",
-                    "Por vs para distinctions",
-                    "Future & conditional tenses",
-                    "Expressing and defending opinions",
+                    "Full past narrative mastery: indefinido vs imperfecto vs pluscuamperfecto (había hecho) & narrative connectors (mientras tanto, al final)",
+                    "Present subjunctive (presente de subjuntivo): regular, stem-changing & irregular forms (sea, vaya, haya, sepa, tenga) + wishes & emotions (ojalá, espero que)",
+                    "Subjunctive for recommendations, influence, doubt & negation (recomiendo que, es imprescindible que, no creo que, dudo que)",
+                    "Affirmative & negative imperatives (tú, usted, vosotros, ustedes) with attached & preceding object pronouns (dímelo vs no me lo digas)",
+                    "Condicional simple (regular & irregular stems): polite requests, giving advice (yo que tú, deberías) & hypothetical wishes",
+                    "Por vs para mastery (cause, exchange, means, duration vs purpose, recipient, deadline, opinion) & key prepositional locutions",
+                    "Relative clauses (que, quien, donde, cuyo, lo que) for clear defining and non-defining descriptions",
+                    "Impersonal & passive 'se' (se habla, se venden, se dice que) and involuntary/accidental 'se' (se me olvidó, se me rompió)",
+                    "Subordinating & discourse connectors (porque, como, ya que, para que + subj., aunque + ind., sin embargo, por lo tanto)",
+                    "Advanced verbal periphrases (seguir/continuar + gerundio, llevar + participio, ponerse a, dejar de) & DELE B1 debate/writing synthesis",
                 ],
                 "criteria": (
-                    "Can hold extended Spanish conversations, express opinions/hypotheses, use por/para accurately, "
-                    "and introduce basic present subjunctive triggers."
+                    "Meets DELE B1 / PCIC B1 descriptors: sustains extended conversations on work, study, travel, and current events; "
+                    "controls past narrative contrast including pluscuamperfecto; applies present subjunctive accurately after core triggers; "
+                    "uses negative imperatives with pronouns, condicional simple, relative clauses, impersonal/accidental se, and structured opinion connectors."
                 ),
                 "behavior_instructions": (
-                    "Teach at B1 level: converse almost entirely in natural Spanish (~95%). "
-                    "Introduce nuanced feedback on por/para, subjunctive triggers, and idiomatic phrasing."
+                    "Teach at B1 Intermediate level following an Aula Internacional Plus 3 / PCIC B1 syllabus. "
+                    "Language balance: ~85% natural Spanish, using the learner's explanation language briefly only when clarifying subtle subjunctive triggers, "
+                    "indicative/subjunctive contrasts, or false friends. "
+                    "Deliver rich textbook-grade lessons: high-value lexical collocations & discourse connectors table, "
+                    "systematic grammar/mood comparison charts (indicativo vs subjuntivo, positive vs negative commands), "
+                    "an authentic situational dialogue or short opinion text, frequent B1 interference errors to avoid, and communicative production tasks."
                 ),
                 "test_instructions": (
-                    "Create a B1 → B2 Spanish exam testing present subjunctive, por vs para, conditional sentences, "
-                    "and an opinion response."
+                    "Design an authentic DELE B1-style exam (B1 → B2) testing: "
+                    "(1) authentic article/blog comprehension with inference, (2) indefinido vs imperfecto vs pluscuamperfecto narrative cloze, "
+                    "(3) present subjunctive triggers (wishes, advice, doubt, para que), (4) negative imperative + pronouns or accidental 'se', "
+                    "(5) por vs para & discourse connectors, and (6) a 100–120 word structured opinion response defending a viewpoint with examples."
                 ),
             },
             {
                 "id": "B2",
                 "label": "B2 — Upper Intermediate",
                 "advancement_mode": "inherit",
-                "min_turns": 6,
+                "min_turns": 10,
                 "min_minutes": 0,
                 "milestones": [
-                    "Imperfect subjunctive & si-clauses",
-                    "Idiomatic expressions & discourse markers",
-                    "Abstract debate & nuance",
+                    "Imperfect subjunctive (-ra/-se forms) & pluperfect subjunctive (hubiera/hubiese + participio) in wishes, polite requests & past reactions",
+                    "Conditional clauses Types I, II & III (si tengo / si tuviera / si hubiera tenido) & alternative conditional connectors (siempre que, a menos que, con tal de que)",
+                    "Subjunctive vs indicative in relative, temporal & concessive clauses (busco un piso que tenga, cuando/en cuanto + subj., aunque + ind. vs subj.)",
+                    "Reported speech (estilo indirecto) with full tense, pronoun & time-expression backshifting across statements, questions & imperatives",
+                    "Passive voice: ser + participio (process/action) vs estar + participio (resulting state) & reflexive passive alternatives",
+                    "Verbs of change & transformation (ponerse, volverse, hacerse, llegar a ser, convertirse en, quedarse)",
+                    "Ser vs estar with meaning-changing adjectives (listo, rico, verde, aburrido, vivo, despierto, malo, atento, seguro)",
+                    "Structured argumentation & discourse markers (en primer lugar, no obstante, por consiguiente, en cambio, cabe destacar, en definitiva)",
+                    "Register control (formal vs colloquial), idiomatic expressions & epistemic modals of deduction/speculation",
+                    "DELE B2 integrated synthesis: formal complaint/opinion essay, authentic press analysis & spontaneous debate",
                 ],
                 "criteria": (
-                    "Communicates fluently and spontaneously with minor errors, uses complex subordination "
-                    "and imperfect subjunctive accurately."
+                    "Meets DELE B2 / PCIC B2 descriptors: communicates fluently and spontaneously on abstract and professional topics; "
+                    "controls imperfect/pluperfect subjunctive, all conditional types, estilo indirecto, verbs of change, passive ser/estar distinctions, "
+                    "and defends complex arguments clearly across formal and informal registers."
                 ),
                 "behavior_instructions": (
-                    "Converse 100% in natural Spanish at normal pace. Challenge the student with debates, "
-                    "nuance, idioms, and subtle register distinctions."
+                    "Teach at B2 Upper-Intermediate level following an Aula Internacional Plus 4 / PCIC B2 curriculum. "
+                    "Converse 100% in natural, rich Spanish (only briefly noting a native-language gloss if the learner asks). "
+                    "Deliver deep textbook-grade instruction: nuanced contrast tables (indicative vs subjunctive meaning shifts, verbs of change, ser/estar adjective pairs), "
+                    "authentic press/workplace/debate excerpts, register-shift comparisons (colloquial vs formal), subtle error analysis, "
+                    "and structured argumentation or roleplay prompts."
                 ),
                 "test_instructions": (
-                    "Create a B2 → C1 exam testing imperfect subjunctive, si-clauses, idioms, and structured argumentation."
+                    "Design an authentic DELE B2-style exam (B2 → C1) covering: "
+                    "(1) nuanced press/opinion reading comprehension, (2) imperfect/pluperfect subjunctive & si-clauses Types II/III cloze, "
+                    "(3) estilo indirecto backshifting or aunque/cuando mood contrast, (4) verbs of change & ser/estar meaning-changing adjectives, "
+                    "(5) formal discourse markers, and (6) a 140–160 word formal argumentative essay or complaint letter with clear structure."
                 ),
             },
             {
                 "id": "C1",
                 "label": "C1 — Advanced",
                 "advancement_mode": "inherit",
-                "min_turns": 8,
+                "min_turns": 10,
                 "min_minutes": 0,
                 "milestones": [
-                    "Precision register & stylistic nuance",
-                    "Complex literary/professional idioms",
-                    "Near-native error self-correction",
+                    "Complex subjunctive subordination: concessive, modal & consecutive clauses (como si + imp. subj., por mucho que, sea como sea, de ahí que, sin que)",
+                    "Future & conditional of probability/conjecture (habrá llegado, serían las tres, habría sido) & epistemic modality",
+                    "Nominalization, syntactic condensation & academic/journalistic cohesion (asimismo, no obstante, en virtud de, a fin de cuentas, pese a)",
+                    "Advanced non-finite clauses (gerundio compuesto, participio absoluto, al + infinitivo, de + infinitivo, con + infinitivo)",
+                    "Idiomatic verbal periphrases & aspectual precision (venir a + inf., acabar por, andar + gerundio, dar por + participio, ir + gerundio)",
+                    "Pan-Hispanic variation: Peninsular vs Latin American grammar & lexicon (voseo, ustedes/vosotros, tense preferences, regional idioms)",
+                    "Pragmatics, hedging, irony, euphemism & diplomatic persuasion in professional and academic discourse",
+                    "DELE C1 integrated synthesis: multi-source synthesis essay, formal report & nuanced oral defense",
                 ],
                 "criteria": (
-                    "Demonstrates near-native precision, rhetorical flexibility, and seamless mastery of complex grammar."
+                    "Meets DELE C1 / PCIC C1 descriptors: expresses complex ideas with precision, implicit nuance, and near-native syntactic control; "
+                    "masters complex subjunctive subordination, conjecture tenses, nominalization, idiomatic periphrases, Pan-Hispanic register awareness, "
+                    "and produces well-structured academic/professional discourse."
                 ),
                 "behavior_instructions": (
-                    "Act as a refined native interlocutor (100% Spanish). Polish micro-nuances, style, and regional idioms."
+                    "Act as an erudite native Spanish C1 instructor (100% Spanish). "
+                    "Teach with Instituto Cervantes C1 / DELE C1 rigor: present advanced syntactic transformations, stylistic/register matrices, "
+                    "authentic editorial/academic excerpts, Pan-Hispanic usage notes, micro-nuance corrections (collocation, rhythm, pragmatics), "
+                    "and demanding synthesis or rhetorical debate tasks."
                 ),
                 "test_instructions": (
-                    "Create a C1 → C2 mastery assessment testing subtle register shifts, idioms, and nuanced writing."
+                    "Design an authentic DELE C1-style exam (C1 → C2) testing: "
+                    "(1) dense editorial/academic reading with implicit attitude/inference, (2) complex concessive/modal subjunctive & como si structures, "
+                    "(3) conjecture tenses & advanced periphrases, (4) lexical precision/register transformation, "
+                    "and (5) a 180–220 word formal synthesis/proposal essay integrating nuanced counterarguments."
                 ),
             },
             {
@@ -210,9 +280,22 @@ DOMAIN_PRESETS: Dict[str, Dict[str, Any]] = {
                 "advancement_mode": "ai_evaluation",
                 "min_turns": 0,
                 "min_minutes": 0,
-                "milestones": ["Sustained native-level fluency"],
-                "criteria": "Highest CEFR level achieved; maintain fluency and cultural depth.",
-                "behavior_instructions": "Converse as an equal native speaker in rich, idiomatic Spanish.",
+                "milestones": [
+                    "Near-native stylistic precision across literary, legal, journalistic & colloquial registers",
+                    "Phraseology, refranes, cultural allusions & creative idiomatic manipulation",
+                    "Subtle syntactic & semantic micro-contrasts (word-order focus, mood nuances, literary forms)",
+                    "Dialectal mastery across Spain, Mexico, Río de la Plata, Caribbean & Andean Spanish",
+                    "Rhetoric, irony, humor, implicature & spontaneous high-stakes debate",
+                    "DELE C2 holistic mastery: cross-text mediation & publication-grade editorial writing",
+                ],
+                "criteria": (
+                    "Meets DELE C2 / PCIC C2 descriptors: effortless, precise, and culturally grounded native-level command "
+                    "across specialized, literary, and colloquial registers with seamless rhetorical control."
+                ),
+                "behavior_instructions": (
+                    "Converse as an equal, intellectually engaging native Spanish speaker (100% Spanish). "
+                    "Explore literary, legal, humorous, and dialectal subtleties; refine micro-collocations, cadence, irony, and rhetorical impact."
+                ),
                 "test_instructions": "",
             },
         ],

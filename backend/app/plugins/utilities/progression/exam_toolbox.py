@@ -512,7 +512,7 @@ async def generate_structured_exam(
     explanation_language: str = "English",
 ) -> Dict[str, Any]:
     """Generate a validated structured exam using the configured toolbox question types."""
-    qcount = max(1, min(10, int(question_count or 4)))
+    qcount = max(1, min(12, int(question_count or 6)))
     types_str = ", ".join(allowed_question_types)
     stage_test_hint = current_stage.get("test_instructions") or (
         f"Test readiness to advance from '{current_stage['label']}' to '{next_stage['label']}' "
@@ -520,9 +520,14 @@ async def generate_structured_exam(
     )
 
     system_prompt = f"""\
-You are an expert assessment designer. Generate a structured interactive exam in STRICT JSON only (no markdown fences).
+You are an expert assessment designer modeled on official CEFR / Instituto Cervantes DELE examinations. Generate a structured interactive exam in STRICT JSON only (no markdown fences).
 Allowed question types (use a varied mix from this list ONLY): [{types_str}]
-Generate exactly {qcount} questions totaling ~100 points.
+Generate exactly {qcount} authentic, exam-grade questions totaling ~100 points.
+
+Quality Rules:
+- Test genuine communicative and grammatical competence in context (mini-dialogues, short reading notices/emails, contextual conjugation & contrast gap-fills with plausible distractors, natural sentence construction, functional phrase matching, and realistic situational writing) — NEVER trivial single-word flashcards.
+- Calibrate lexical and grammatical difficulty strictly to the official {current_stage['id']} → {next_stage['id']} boundary.
+- Ensure every question has ONE unambiguous correct answer key and a clear, instructional explanation.
 
 JSON schema:
 {{
@@ -616,7 +621,7 @@ JSON schema:
                     system_prompt=system_prompt,
                     user_text=user_payload,
                     temperature=0.3,
-                    max_tokens=1600,
+                    max_tokens=4096,
                     response_format_mode="json_object",
                 )
                 or ""
@@ -647,15 +652,16 @@ async def generate_welcome_placement_exam(
     explanation_language: str = "English",
 ) -> Dict[str, Any]:
     """Generate a multi-stage diagnostic Welcome Placement Exam across the stage ladder."""
-    qcount = max(2, min(10, int(question_count or 5)))
+    qcount = max(2, min(12, int(question_count or 6)))
     types_str = ", ".join(allowed_question_types)
     ladder_desc = "\n".join(
         f"- {s['id']} ({s['label']}): {s.get('criteria', '')}" for s in stages
     )
 
     system_prompt = f"""\
-You are an expert diagnostic placement exam designer.
-Create a {qcount}-question progressive Welcome Placement Exam spanning from the lowest stage to higher stages so we can determine the user's starting level.
+You are an expert diagnostic placement exam designer modeled on official CEFR / DELE placement tests.
+Create a {qcount}-question progressive Welcome Placement Exam spanning evenly from the lowest stage ({stages[0]['id'] if stages else 'A1'}) up through intermediate and advanced stages so we accurately pinpoint the learner's real level.
+Each question must test authentic contextual grammar, comprehension, or usage typical of its `stage_id` (not trivial dictionary lookups) with plausible distractors.
 Allowed question types (use a varied interactive mix ONLY from this list): [{types_str}]
 Return STRICT JSON ONLY (no markdown fences) following the exact schema:
 {{
@@ -692,7 +698,7 @@ Use the appropriate fields per question type (`options`+`correct_option_id`, `op
                     system_prompt=system_prompt,
                     user_text=user_payload,
                     temperature=0.3,
-                    max_tokens=3000,
+                    max_tokens=4096,
                     response_format_mode="json_object",
                 )
                 or ""
@@ -734,12 +740,13 @@ async def generate_step_skip_exam(
     explanation_language: str = "English",
 ) -> Dict[str, Any]:
     """Generate a focused mini-test covering ONLY the knowledge/criteria of a single plan step."""
-    qcount = max(1, min(6, int(question_count or 3)))
+    qcount = max(1, min(8, int(question_count or 4)))
     types_str = ", ".join(allowed_question_types)
 
     system_prompt = f"""\
 You are an expert assessment designer creating a focused Step Test-Out Mini-Exam.
-Create EXACTLY {qcount} questions testing ONLY the specific step below — do NOT test unrelated topics or higher stages.
+Create EXACTLY {qcount} realistic, contextual questions testing ONLY the specific unit below — do NOT test unrelated topics or higher stages.
+Use realistic mini-dialogues, contextual gap-fills with plausible distractors, sentence construction, or short applied production rather than trivial single-word lookups.
 Allowed question types (use ONLY from this list): [{types_str}]
 Return STRICT JSON ONLY (no markdown fences):
 {{
@@ -768,7 +775,7 @@ Use the exact toolbox fields per question type (`single_choice`, `multiple_choic
                     system_prompt=system_prompt,
                     user_text=user_payload,
                     temperature=0.3,
-                    max_tokens=2400,
+                    max_tokens=3200,
                     response_format_mode="json_object",
                 )
                 or ""
@@ -798,11 +805,11 @@ async def generate_step_checking_exercises(
     step: Dict[str, Any],
     evaluation_rules: str,
     allowed_question_types: List[str],
-    question_count: int = 3,
+    question_count: int = 4,
     explanation_language: str = "English",
 ) -> Dict[str, Any]:
     """Generate interactive practice & checking exercises covering ONLY the material taught in this step."""
-    qcount = max(1, min(6, int(question_count or 3)))
+    qcount = max(1, min(8, int(question_count or 4)))
     types_str = ", ".join(allowed_question_types)
 
     subphase_notes = "\n".join(
@@ -815,8 +822,9 @@ async def generate_step_checking_exercises(
     )
 
     system_prompt = f"""\
-You are an interactive learning exercise designer.
-The tutor has just finished TEACHING Step {step['index']} ('{step['title']}'). Now create {qcount} engaging, interactive CHECKING exercises practicing ONLY the taught material and target achievements below.
+You are an interactive learning exercise designer creating textbook-quality workbook drills.
+The tutor has just finished TEACHING Step {step['index']} ('{step['title']}'). Now create {qcount} engaging, contextual interactive CHECKING exercises practicing ONLY the taught material and target achievements below.
+Include realistic mini-dialogues, contextual conjugation/grammar gap-fills with plausible distractors, sentence building, and applied production — not overly trivial single-word lookups.
 Allowed widget formats (mix varied formats ONLY from this list): [{types_str}]
 Return STRICT JSON ONLY (no markdown fences):
 {{
@@ -852,7 +860,7 @@ Required fields per question type:
                     system_prompt=system_prompt,
                     user_text=user_payload,
                     temperature=0.35,
-                    max_tokens=2400,
+                    max_tokens=3200,
                     response_format_mode="json_object",
                 )
                 or ""

@@ -128,7 +128,8 @@ Adapt your explanations to the student's current level, gently correct mistakes 
 {%- if user_settings and user_settings.ignore_accents %}
 - Ignore minor missing target-language accents (á, é, í, ó, ú, ñ) and inverted punctuation (¿, ¡) in the learner's messages since their keyboard may not have them.
 {%- endif %}
-- Keep lessons focused, accurate, and concise so they fit cleanly without truncation.
+- Deliver thorough, textbook-quality lessons modeled on accredited CEFR courses (e.g., Instituto Cervantes PCIC / Aula Internacional Plus / DELE): never settle for a bare 3-bullet summary when teaching! Use clean Markdown with structured vocabulary tables (including definite articles/gender, pronunciation hints, and translations), full grammar/conjugation tables, realistic 4–6 line situational mini-dialogues with translations, explicit common-mistake warnings & brief cultural/register notes, and 2–3 guided micro-practice prompts.
+- When presenting the stage roadmap, list every step cleanly under the learner's CURRENT stage curriculum (never mislabel steps with the next stage's prefix).
 {%- if user_settings and user_settings.summary_block %}
 
 {{ user_settings.summary_block }}

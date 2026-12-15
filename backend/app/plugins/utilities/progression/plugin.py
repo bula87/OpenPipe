@@ -225,7 +225,7 @@ class ProgressionPlugin(BasePlugin):
             current_stage=current_stage,
             next_stage=next_stage,
             evaluation_rules=str(config.get("evaluation_rules") or ""),
-            steps_count=int(config.get("steps_per_stage") or 5),
+            steps_count=int(config.get("steps_per_stage") or 10),
             weak_areas=weak_areas,
             enable_teach_and_check=bool(config.get("enable_teach_and_check_phases", False)),
             subphases_count=int(config.get("teaching_subphases_per_step") or 3),
@@ -259,7 +259,7 @@ class ProgressionPlugin(BasePlugin):
         failover_pid = str(config.get("failover_provider_id") or "").strip() or None
         default_adv_mode = str(config.get("default_advancement_mode") or "test_gated")
         allowed_qtypes = parse_allowed_question_types(config.get("allowed_question_types"))
-        qcount = max(1, min(10, int(config.get("test_question_count") or 4)))
+        qcount = max(1, min(12, int(config.get("test_question_count") or 6)))
         cooldown_turns = max(0, int(config.get("propose_cooldown_turns") or 3))
         allow_on_demand = bool(config.get("allow_on_demand_test", True))
         enable_welcome = bool(config.get("enable_welcome_test", False))
@@ -306,7 +306,7 @@ class ProgressionPlugin(BasePlugin):
                 row.welcome_handled = True
                 row.phase = "welcome_proposed"
                 await db.commit()
-                wq = max(2, min(10, int(config.get("welcome_test_question_count") or 5)))
+                wq = max(2, min(12, int(config.get("welcome_test_question_count") or 6)))
                 turn_directive = (
                     f"WELCOME PLACEMENT OFFER (ASK ONLY ONCE): Welcome the user warmly! "
                     f"Since their current level hasn't been assessed yet, ask whether they would like to take a quick "
@@ -331,7 +331,7 @@ class ProgressionPlugin(BasePlugin):
                         stages=stages,
                         evaluation_rules=str(config.get("evaluation_rules") or ""),
                         allowed_question_types=allowed_qtypes,
-                        question_count=int(config.get("welcome_test_question_count") or 5),
+                        question_count=int(config.get("welcome_test_question_count") or 6),
                         explanation_language=explanation_lang,
                     )
                     row.active_test_json = generated_exam
@@ -699,7 +699,7 @@ class ProgressionPlugin(BasePlugin):
                                     step=cur_s,
                                     evaluation_rules=str(config.get("evaluation_rules") or ""),
                                     allowed_question_types=allowed_qtypes,
-                                    question_count=int(config.get("step_test_question_count") or 3),
+                                    question_count=int(config.get("step_test_question_count") or 4),
                                     explanation_language=explanation_lang,
                                 )
                                 row.active_test_json = generated_exam
@@ -725,7 +725,7 @@ class ProgressionPlugin(BasePlugin):
                                     step=cur_s,
                                     evaluation_rules=str(config.get("evaluation_rules") or ""),
                                     allowed_question_types=allowed_qtypes,
-                                    question_count=int(config.get("step_test_question_count") or 3),
+                                    question_count=int(config.get("step_test_question_count") or 4),
                                     explanation_language=explanation_lang,
                                 )
                                 row.active_test_json = generated_exam
@@ -762,7 +762,7 @@ class ProgressionPlugin(BasePlugin):
                                     step=cur_s,
                                     evaluation_rules=str(config.get("evaluation_rules") or ""),
                                     allowed_question_types=allowed_qtypes,
-                                    question_count=int(config.get("step_test_question_count") or 3),
+                                    question_count=int(config.get("step_test_question_count") or 4),
                                     explanation_language=explanation_lang,
                                 )
                                 row.active_test_json = generated_exam
@@ -806,7 +806,8 @@ class ProgressionPlugin(BasePlugin):
                             step=cur_active_step,
                             evaluation_rules=str(config.get("evaluation_rules") or ""),
                             allowed_question_types=allowed_qtypes,
-                            question_count=int(config.get("step_test_question_count") or 3),
+                            question_count=int(config.get("step_test_question_count") or 4),
+                            explanation_language=explanation_lang,
                         )
                         row.active_test_json = generated_exam
                         nav_handled = True

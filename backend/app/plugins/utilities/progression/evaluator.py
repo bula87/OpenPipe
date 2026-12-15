@@ -236,7 +236,7 @@ Rules:
                 system_prompt=sys_prompt,
                 user_text=user_payload,
                 temperature=0.1,
-                max_tokens=500,
+                max_tokens=1500,
                 response_format_mode="json_object",
             )
             or ""
@@ -790,6 +790,11 @@ def build_progression_context(
             f"- Language Support Rule (STRICT): Keep ALL explanations, grammar rules, step transitions, and feedback "
             f"in {exp_lang}, using target-language words/phrases with clear {exp_lang} translations. "
             f"Never revert to 100% target language across step transitions."
+        )
+    elif str(current.get("id", "")).upper() == "A2":
+        lines.append(
+            f"- Language Support Rule (A2 Balance): Use ~55% natural target language and ~45% {exp_lang} for "
+            f"clear grammar explanations, tense contrasts, and corrective feedback."
         )
     if ignore_accents:
         lines.append(
