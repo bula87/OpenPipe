@@ -1,6 +1,6 @@
 # OpenAI-Compatible API Reference
 
-Every enabled pipeline with an **OpenAI API Input** node and an **OpenAI API Output** node is exposed as a standard OpenAI-compatible model at `/v1`.
+Every enabled pipeline with an **OpenAI API Input** node and an **OpenAI API Output** node is exposed as a standard OpenAI-compatible model at `/v1` — supporting text chat, multimodal voice chat (`input_audio` + `message.audio`), and standalone `/v1/audio/*` endpoints.
 
 ## Authentication
 
@@ -60,7 +60,7 @@ Executes the target pipeline and returns a standard OpenAI `chat.completion` JSO
 #### Session Isolation
 External sessions are automatically namespaced by the authenticated API key ID (`key_<key_prefix>:<session_id>`). Different API keys cannot read or modify each other's memory, progression, or Studio chat sessions—even if they send the same `X-Session-Id` or `"user"` value.
 
-#### Example: Python OpenAI SDK
+#### Example: Python OpenAI SDK (Text)
 ```python
 from openai import OpenAI
 
@@ -78,6 +78,40 @@ resp = client.chat.completions.create(
 print(resp.choices[0].message.content)
 ```
 
+#### Example: Voice-In → Voice-Out (DIY Alexa / Multimodal Audio)
+When your pipeline includes **Speech-to-Text (`universal_stt`)** and **Text-to-Speech (`universal_tts`)** nodes (such as the **Voice Assistant** template), send OpenAI `input_audio` and receive both text and base64 audio in a single round-trip:
+
+```python
+import base64
+from pathlib import Path
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:5173/v1", api_key="op_live_YOUR_KEY")
+
+audio_b64 = base64.b64encode(Path("command.wav").read_bytes()).decode("ascii")
+resp = client.chat.completions.create(
+    model="voice-assistant",
+    user="living-room-alexa",
+    modalities=["text", "audio"],
+    audio={"format": "mp3"},
+    messages=[
+        {
+            "role": "user",
+            "content": [
+                {"type": "input_audio", "input_audio": {"data": audio_b64, "format": "wav"}}
+            ],
+        }
+    ],
+)
+
+msg = resp.choices[0].message
+print("Reply:", msg.content)
+if msg.audio and msg.audio.data:
+    Path("reply.mp3").write_bytes(base64.b64decode(msg.audio.data))
+```
+
+In streaming mode (`"stream": true`), OpenPipe emits text deltas followed by a `choices[0].delta.audio` chunk before `data: [DONE]`.
+
 #### Example: `curl` with Streaming
 ```bash
 curl -N http://localhost:5173/v1/chat/completions \
@@ -94,9 +128,37 @@ curl -N http://localhost:5173/v1/chat/completions \
 ```
 
 #### Interactive Exams & Quizzes over External API
-When a pipeline includes a **Progression Engine** node:
+When a pipeline includes a **Progression & Exam Tracker** node:
 - In **OpenPipe Studio Web Chat**, exams render as interactive UI cards (fill-in-the-blank, multiple choice, matching pairs, ordering).
 - Over the **External `/v1` API**, OpenPipe automatically formats pending exams as clean, numbered Markdown so any terminal, Discord bot, mobile app, or OpenAI-compatible UI can display and answer them conversationally.
+
+---
+
+### Standalone Audio Endpoints (Home Assistant / Open WebUI)
+
+OpenPipe also exposes standard OpenAI Audio API endpoints that route into any enabled OpenPipe pipeline by `model` slug — giving Home Assistant, Open WebUI, or other audio clients a single URL with OpenPipe API keys, rate limits, failover, and Runs & Traces logging.
+
+#### `POST /v1/audio/transcriptions` & `POST /v1/audio/translations`
+Accepts `multipart/form-data` (`file`, `model`, optional `language`, `prompt`, `response_format`: `json` | `text` | `verbose_json`). Use with a pipeline containing a **Speech-to-Text (STT)** node (e.g. the **STT Gateway** template):
+
+```bash
+curl -X POST http://localhost:5173/v1/audio/transcriptions \
+  -H "Authorization: Bearer op_live_YOUR_KEY" \
+  -F "model=stt-gateway" \
+  -F "language=pl" \
+  -F "file=@command.wav"
+```
+
+#### `POST /v1/audio/speech`
+Accepts JSON (`model`, `input`, optional `voice`, `response_format`, `speed`, `language`, `instructions`) and returns raw audio bytes (`audio/mpeg`, `audio/wav`, etc.). Use with a pipeline containing a **Text-to-Speech (TTS)** node (e.g. the **TTS Gateway** template):
+
+```bash
+curl -X POST http://localhost:5173/v1/audio/speech \
+  -H "Authorization: Bearer op_live_YOUR_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"tts-gateway","input":"Dzień dobry!","response_format":"mp3"}' \
+  --output reply.mp3
+```
 
 ---
 
@@ -105,7 +167,8 @@ When a pipeline includes a **Progression Engine** node:
 | Header / Limit | Default | Description |
 | :--- | :--- | :--- |
 | `X-OpenPipe-Run-Id` | UUID | Execution trace ID (inspectable in **Runs & Traces**). |
-| Rate limit (`/v1/chat/completions`) | 60 req/min per key | Returns `429 Too Many Requests` with `Retry-After`. |
+| Rate limit (`/v1/chat/completions`, `/v1/audio/*`) | 60 req/min per key | Returns `429 Too Many Requests` with `Retry-After`. |
 | Rate limit (`/v1/models`) | 120 req/min per key | Returns `429 Too Many Requests` with `Retry-After`. |
-| Max request body size | 1 MB | Returns `413 Payload Too Large`. |
+| Max JSON request body size | 15 MB | Returns `413 Payload Too Large` (sized for base64 `input_audio`). |
+| Max multipart upload size | 25 MB | Returns `413 Payload Too Large` (documents & `/v1/audio/transcriptions`). |
 | Max messages per request | 200 | Returns `400 Invalid Request`. |
