@@ -68,7 +68,10 @@ TEMPLATES: List[Dict[str, Any]] = [
                         "{{ user_settings.native_language | default('English') }}, with Spanish examples and translations. "
                         "{% if user_settings.ignore_accents %}Ignore minor missing Spanish accents (á, é, í, ó, ú, ñ) and inverted ¿/¡ punctuation since the user's keyboard may not have them. {% endif %}"
                         "Gently correct grammar mistakes with a short clear rule, give 1-2 natural examples, "
-                        "and end with a short interactive prompt so the student keeps practicing."
+                        "and end with a short interactive prompt so the student keeps practicing. "
+                        "For native multilingual voice synthesis, wrap every Spanish word, phrase, or example sentence "
+                        "in <es>...</es> tags (for example: <es>Hola, me llamo Sofia.</es> — never wrap explanations "
+                        "in the student's native language inside <es> tags)."
                     ),
                 ),
                 _node(
