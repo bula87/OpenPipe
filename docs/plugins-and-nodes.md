@@ -18,7 +18,7 @@ OpenPipe ships with a modular library of **29 drag-and-drop nodes** (auto-discov
 | **LLM Processor** | `universal_llm` | Calls any OpenAI-compatible `/v1/chat/completions` provider (OpenAI, OpenRouter, DeepInfra, NVIDIA NIM, Ollama, vLLM) with automatic failover, streaming, and Jinja2 prompt templating. |
 | **Text Embedder** | `universal_embedding` | Generates vector embeddings via any OpenAI-compatible `/v1/embeddings` provider with primary + failover. |
 | **Speech-to-Text (STT)** | `universal_stt` | Transcribes or translates incoming audio (`input_audio` or `/v1/audio/transcriptions`) via **AIVoice** (Whisper / Vosk) or OpenAI Whisper with primary + failover. Passes plain text straight through when no audio is attached and exposes `{{ stt.transcript }}` / `{{ stt.language }}`. |
-| **Text-to-Speech (TTS)** | `universal_tts` | Synthesizes natural speech via **AIVoice** (Piper / Kokoro / Qwen3 CustomVoice, Clone & Design) or OpenAI TTS with primary + failover, automatic Markdown stripping, and conditional trigger (`always`, `when_audio_input`, `when_audio_requested`). Preserves the text transcript alongside the audio payload. |
+| **Text-to-Speech (TTS)** | `universal_tts` | Synthesizes natural speech via **AIVoice** (Piper / Kokoro / Qwen3 CustomVoice, Clone, Design, and Multilingual Auto-Stitch) or OpenAI TTS with primary + failover, non-blocking stream-through, automatic Markdown/table/emoji/HTML stripping (while preserving `<es>`/`<pl>`/`<lang:xx>` voice tags), and conditional trigger (`always`, `when_audio_input`, `when_audio_requested`). Preserves the text transcript alongside the audio payload. |
 
 ### Context & Personalization
 | Node | Type ID | Description |
@@ -69,7 +69,7 @@ OpenPipe ships with a modular library of **29 drag-and-drop nodes** (auto-discov
 
 Create any of these in one click from **Pipelines → Add new**:
 
-1. **Spanish Teacher (`spanish-teacher`)** — Adaptive CEFR (`A1`–`C2`) tutor with User Settings, Progression & Exam Tracker, Working Memory, Long-Term Memory, Grammar RAG, and Persona.
+1. **Spanish Teacher — Audio + CEFR Full Showcase (`spanish-teacher`)** — Adaptive audio-capable CEFR (`A1`–`C2`) tutor with Universal STT (`passthrough_text=True`), Universal TTS (`when_audio_input`), strict `<es>`/`<pl>` multilingual voice tags, User Settings, Progression & Exam Tracker, Working Memory, Long-Term Memory, Grammar RAG, and `max_tokens=4096` LLM headroom.
 2. **Electronics Store Buying Assistant (`electronics-advisor`)** — Consultative retail sales advisor with Product Catalog RAG, stage-routed LLMs, Shopping Requirements Session State, Emotion Analyzer, and Role Drift Guard.
 3. **Customer Technical Support Chatbot (`tech-support`)** — Guided troubleshooting workflow with Help Center RAG, skippable diagnostic steps, Verification Check, Safety Output Critic, Local Clock, and Support Ticket Session State.
 4. **RAG Knowledge Specialist (`knowledge-specialist`)** — Working Memory + Query Rewriter + Knowledge Base Search + Primary/Failover LLM.

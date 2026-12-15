@@ -17,7 +17,8 @@ Connect any OpenAI SDK, CLI tool, Open WebUI, mobile client, or use OpenPipe's b
 ## Key Features
 
 - **Visual DAG Pipeline Studio** — Drag-and-drop React Flow editor with typed port validation, live Jinja2 context variable chips (`{{ persona.* }}`, `{{ memory.* }}`, `{{ rag.* }}`, `{{ progression.* }}`, `{{ user_settings.* }}`), and execution trace inspection (**Runs & Traces**).
-- **Drop-In OpenAI-Compatible Gateway (`/v1/*`)** — Every enabled pipeline is exposed as a model slug on `/v1/models` and `/v1/chat/completions` (streaming SSE & non-streaming) with per-key **Allowed Pipelines** scoping and automatic **API-key session isolation**.
+- **Drop-In OpenAI-Compatible Gateway (`/v1/*`)** — Every enabled pipeline is exposed as a model slug on `/v1/models`, `/v1/chat/completions` (streaming SSE & non-streaming, including multimodal `input_audio` + synthesized `audio`), and standalone `/v1/audio/transcriptions`, `/v1/audio/translations`, and `/v1/audio/speech` with per-key **Allowed Pipelines** scoping and automatic **API-key session isolation**.
+- **Voice & Multilingual Audio Chat (AIVoice / OpenAI Audio)** — Wire **Speech-to-Text (`universal_stt`)** and **Text-to-Speech (`universal_tts`)** into any pipeline with non-blocking streaming, automatic Markdown/table/emoji stripping for clean speech, invisible `<es>`/`<pl>`/`<lang:xx>` multilingual TTS tag rendering, voice recording & replay, on-demand **Listen** playback, and a per-session audio auto-play toggle (OFF by default).
 - **Provider Management with Auto-Discovery & Failover** — Connect OpenAI, Gemini, DeepSeek, Groq, NVIDIA NIM, vLLM, or Ollama; fetch available models directly from any provider's `/models` endpoint; configure **Primary + Failover** providers per node.
 - **Stateful Memory & RAG** — Sliding-window **Working Memory**, vector/keyword **Long-Term Memory (LTM)** fact extraction, **Session State**, and built-in **Knowledge Bases** (`.pdf`, `.md`, `.txt`, `.docx`, `.csv`, `.json`).
 - **Generic Progression Engine & Interactive Exam Toolbox** — Build structured multi-stage journeys (language tutoring `A1→C2`, consultative sales, technical support triage) featuring:
@@ -101,9 +102,11 @@ curl http://localhost:5173/v1/chat/completions \
 
 | Template | Default Slug | Highlights |
 | :--- | :--- | :--- |
-| **Spanish Teacher** | `spanish-teacher` | CEFR `A1→C2` Progression Engine, Welcome Placement Test, Teach & Practice plans, dynamic native-language User Settings, Working + Long-Term Memory |
-| **Electronics Store Sales Assistant** | `tech-sales-assistant` | Consultative buyer journey (Discovery → Needs → Comparison → Recommendation) with Session State & Progression |
-| **Technical Support Triage** | `tech-support-triage` | Guided troubleshooting workflow with Input Guardrail, RAG Knowledge Base, and Progression |
+| **Spanish Teacher (Audio + CEFR Full Showcase)** | `spanish-teacher` | Full voice & text tutor (`universal_stt` + `universal_tts`), strict `<es>`/`<pl>` multilingual voice tags, CEFR `A1→C2` Progression Engine, Welcome Placement Test, dynamic native-language User Settings, Working + Long-Term Memory, Grammar RAG |
+| **Voice Assistant (DIY Alexa)** | `voice-assistant` | End-to-end voice loop (`STT → Persona + Working Memory → LLM → TTS`) accepting both `input_audio` and plain text |
+| **STT & TTS Gateways** | `stt-gateway`, `tts-gateway` | Standalone `/v1/audio/transcriptions`, `/v1/audio/translations`, and `/v1/audio/speech` endpoints for Home Assistant & Open WebUI |
+| **Electronics Store Buying Assistant** | `electronics-advisor` | Consultative buyer journey (Discovery → Needs → Comparison → Recommendation) with Product RAG, Session State & Progression |
+| **Customer Technical Support Chatbot** | `tech-support` | Guided troubleshooting workflow with Input Guardrail, RAG Knowledge Base, Safety Critic, and Progression |
 
 ---
 
@@ -134,7 +137,7 @@ make install
 make dev-backend
 make dev-frontend
 
-# Run backend pytest (30 tests) and frontend Vitest (9 tests)
+# Run backend pytest (47 tests) and frontend Vitest (20 tests)
 make test          # or `make test-docker` to run backend tests inside Docker
 
 # Type-check & build frontend production bundle

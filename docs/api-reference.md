@@ -110,7 +110,12 @@ if msg.audio and msg.audio.data:
     Path("reply.mp3").write_bytes(base64.b64decode(msg.audio.data))
 ```
 
-In streaming mode (`"stream": true`), OpenPipe emits text deltas followed by a `choices[0].delta.audio` chunk before `data: [DONE]`.
+In streaming mode (`"stream": true`), OpenPipe streams LLM text deltas immediately without waiting for TTS, emits periodic SSE `: keepalive` heartbeats, and delivers the final `choices[0].delta.audio` chunk before `data: [DONE]`.
+
+#### Multilingual TTS Language Tags & Markdown Sanitization
+- When using a multilingual auto-stitch TTS provider (such as **AIVoice**), LLM prompts may wrap fragments in ISO language tags (`<es>Hola</es>`, `<pl>Cześć</pl>`, or `<lang:fr>Bonjour</lang>`).
+- OpenPipe's Studio Chat UI automatically strips these tags when rendering Markdown bubbles and previews, while `universal_tts` preserves them when stripping Markdown tables (`| ... |`), pipes, emojis, and non-language HTML so spoken output stays clean and native.
+- In Studio Chat, audio auto-play defaults to **OFF** (`Manual`) and can be toggled per session (`Manual` / `Auto (voice)` / `Auto (all)`) via the speaker button in the session header.
 
 #### Example: `curl` with Streaming
 ```bash

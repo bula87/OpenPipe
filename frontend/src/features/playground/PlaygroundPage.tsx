@@ -48,16 +48,32 @@ import {
 export { parseOpenAISseLine };
 
 type AutoPlayMode = 'voice' | 'always' | 'off';
-const AUTOPLAY_STORAGE_KEY = 'openpipe_audio_autoplay';
+const AUTOPLAY_SESSION_STORAGE_KEY = 'openpipe_audio_autoplay_by_session';
 
-function loadAutoPlayMode(): AutoPlayMode {
+function loadSessionAutoPlayMode(sessionId: string | null): AutoPlayMode {
+  if (!sessionId) return 'off';
   try {
-    const v = localStorage.getItem(AUTOPLAY_STORAGE_KEY);
-    if (v === 'voice' || v === 'always' || v === 'off') return v;
+    const raw = localStorage.getItem(AUTOPLAY_SESSION_STORAGE_KEY);
+    if (raw) {
+      const map = JSON.parse(raw);
+      const v = map && typeof map === 'object' ? map[sessionId] : undefined;
+      if (v === 'voice' || v === 'always' || v === 'off') return v;
+    }
   } catch {
     // ignore storage errors
   }
-  return 'voice';
+  return 'off';
+}
+
+function saveSessionAutoPlayMode(sessionId: string, mode: AutoPlayMode): void {
+  try {
+    const raw = localStorage.getItem(AUTOPLAY_SESSION_STORAGE_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    const next = map && typeof map === 'object' ? { ...map, [sessionId]: mode } : { [sessionId]: mode };
+    localStorage.setItem(AUTOPLAY_SESSION_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
 }
 
 function formatRecordingTimer(sec: number): string {
@@ -81,7 +97,9 @@ export const PlaygroundPage: React.FC = () => {
   const [serverGeneratingContent, setServerGeneratingContent] = useState('');
   const [sendingLabel, setSendingLabel] = useState('Thinking…');
   const [liveStage, setLiveStage] = useState<string | null>(null);
-  const [autoPlayMode, setAutoPlayMode] = useState<AutoPlayMode>(loadAutoPlayMode);
+  const [autoPlayMode, setAutoPlayMode] = useState<AutoPlayMode>(() =>
+    loadSessionAutoPlayMode(params.get('session') || null),
+  );
   const [revealedTsKey, setRevealedTsKey] = useState<string | null>(null);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
@@ -130,13 +148,15 @@ export const PlaygroundPage: React.FC = () => {
   const activeModelHasTts = Boolean(activeModelMeta?.has_tts);
   const quizLive = hasActiveQuiz(progression);
 
+  useEffect(() => {
+    setAutoPlayMode(loadSessionAutoPlayMode(activeSessionId));
+  }, [activeSessionId]);
+
   const cycleAutoPlayMode = () => {
     setAutoPlayMode((prev) => {
-      const next: AutoPlayMode = prev === 'voice' ? 'always' : prev === 'always' ? 'off' : 'voice';
-      try {
-        localStorage.setItem(AUTOPLAY_STORAGE_KEY, next);
-      } catch {
-        // ignore storage errors
+      const next: AutoPlayMode = prev === 'off' ? 'voice' : prev === 'voice' ? 'always' : 'off';
+      if (activeSessionId) {
+        saveSessionAutoPlayMode(activeSessionId, next);
       }
       return next;
     });

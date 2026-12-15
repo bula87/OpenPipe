@@ -37,11 +37,12 @@ def _edge(eid: str, src: str, src_handle: str, tgt: str, tgt_handle: str) -> Dic
 TEMPLATES: List[Dict[str, Any]] = [
     {
         "id": "spanish_teacher",
-        "name": "Spanish Teacher (Full Showcase)",
+        "name": "Spanish Teacher (Audio + CEFR Full Showcase)",
         "description": (
-            "Complete multi-stage tutor: Input Guardrail, Role/Persona, Working Memory, "
-            "Learner Session State (CEFR & weak topics), Intent + Query Rewriter + Grammar RAG, "
-            "Long-Term Memory, Context Merge, Primary+Failover LLM, and post-turn background updaters."
+            "Complete audio-capable multi-stage tutor: Universal STT (voice & text), Input Guardrail, "
+            "Role/Persona with strict multilingual voice tags, Working Memory, Learner Session State (CEFR & weak topics), "
+            "Intent + Query Rewriter + Grammar RAG, Long-Term Memory, Context Merge, Primary+Failover LLM, "
+            "Universal TTS (hybrid voice replies), and post-turn background updaters."
         ),
         "default_slug": "spanish-teacher",
         "dag_json": {
@@ -49,11 +50,17 @@ TEMPLATES: List[Dict[str, Any]] = [
                 _node(
                     "n_in", "openai_api_ingress", "edge_ingress", 40, 260,
                     model_slug="spanish-teacher",
-                    description="Interactive Spanish tutor with grammar RAG, working memory, and learner profile tracking.",
+                    description="Audio-capable interactive Spanish tutor with STT/TTS, grammar RAG, working memory, and CEFR tracking.",
                     history_mode="auto",
                     session_key_strategy="header_or_user",
                 ),
-                _node("n_guard", "input_guardrail", "middle", 280, 260, max_chars=4000, block_prompt_injection=True),
+                _node(
+                    "n_stt", "universal_stt", "middle", 220, 260,
+                    task="transcribe",
+                    language="auto",
+                    passthrough_text=True,
+                ),
+                _node("n_guard", "input_guardrail", "middle", 400, 260, max_chars=4000, block_prompt_injection=True),
                 _node(
                     "n_user_settings", "user_settings", "middle", 410, 260,
                     fields_json=USER_SETTINGS_DEFAULT_FIELDS,
@@ -138,8 +145,15 @@ TEMPLATES: List[Dict[str, Any]] = [
                     system_prompt=LANGUAGE_TUTOR_PROMPT,
                     streaming=True,
                     temperature=0.6,
-                    max_tokens=2048,
+                    max_tokens=4096,
                     turn_context_framing="trailing_system",
+                ),
+                _node(
+                    "n_tts", "universal_tts", "middle", 1780, 260,
+                    response_format="mp3",
+                    speed=1.0,
+                    strip_markdown=True,
+                    tts_trigger="when_audio_input",
                 ),
                 _node(
                     "n_ltm_w", "ltm_extractor", "middle", 1800, 480,
@@ -150,10 +164,11 @@ TEMPLATES: List[Dict[str, Any]] = [
                         "Reply NONE if there are no durable facts."
                     ),
                 ),
-                _node("n_out", "openai_api_egress", "edge_egress", 1820, 260, include_usage=True),
+                _node("n_out", "openai_api_egress", "edge_egress", 2040, 260, include_usage=True),
             ],
             "edges": [
-                _edge("e1", "n_in", "text_output", "n_guard", "text_input"),
+                _edge("e1", "n_in", "text_output", "n_stt", "audio_input"),
+                _edge("e1_stt", "n_stt", "text_output", "n_guard", "text_input"),
                 _edge("e_blk", "n_guard", "blocked", "n_out", "text_input"),
                 _edge("e_us", "n_guard", "allowed", "n_user_settings", "read_input"),
                 _edge("e2", "n_user_settings", "read_output", "n_persona", "text_input"),
@@ -173,7 +188,8 @@ TEMPLATES: List[Dict[str, Any]] = [
                 _edge("e14", "n_rag", "text_output", "n_merge", "text_input"),
                 _edge("e15", "n_ltm_r", "text_output", "n_merge", "text_input"),
                 _edge("e16", "n_merge", "text_output", "n_llm", "text_input"),
-                _edge("e17", "n_llm", "text_output", "n_out", "text_input"),
+                _edge("e17", "n_llm", "text_output", "n_tts", "text_input"),
+                _edge("e17_tts", "n_tts", "audio_output", "n_out", "text_input"),
                 _edge("e18", "n_llm", "text_output", "n_wm", "updater_input"),
                 _edge("e19", "n_llm", "text_output", "n_state", "update_input"),
                 _edge("e19_prog", "n_llm", "text_output", "n_prog", "update_input"),
