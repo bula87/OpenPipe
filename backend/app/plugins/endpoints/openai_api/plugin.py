@@ -28,6 +28,8 @@ logger = logging.getLogger(__name__)
 class StreamEvent:
     delta: str = ""
     audio: Optional[Dict[str, Any]] = None
+    stage: Optional[str] = None
+    user_transcript: Optional[Dict[str, Any]] = None
     done: bool = False
     error: Optional[str] = None
     usage: Optional[Dict[str, Any]] = None
@@ -40,12 +42,15 @@ class RequestBridge:
     queue: asyncio.Queue[StreamEvent] = field(default_factory=asyncio.Queue)
     completed: bool = False
     include_usage: bool = True
+    emit_web_events: bool = False
     collected_parts: List[str] = field(default_factory=list)
     output_audio: Optional[Dict[str, Any]] = None
     stt_result: Optional[Dict[str, Any]] = None
     tts_error: Optional[str] = None
     error_message: Optional[str] = None
+    last_stage: Optional[str] = None
     on_before_finish: Optional[Callable[[], Awaitable[None]]] = None
+    on_user_transcript: Optional[Callable[[Dict[str, Any]], Awaitable[None]]] = None
 
     async def push_delta(self, text: str) -> None:
         if text:
@@ -56,6 +61,26 @@ class RequestBridge:
         if isinstance(audio, dict) and audio.get("data"):
             self.output_audio = audio
             await self.queue.put(StreamEvent(audio=audio))
+
+    async def push_stage(self, stage: str) -> None:
+        if not self.emit_web_events or self.completed or not stage or stage == self.last_stage:
+            return
+        self.last_stage = stage
+        await self.queue.put(StreamEvent(stage=stage))
+
+    async def push_user_transcript(self, text: str, language: str = "auto") -> None:
+        clean = (text or "").strip()
+        if not clean:
+            return
+        payload = {"text": clean, "language": language or "auto"}
+        self.stt_result = {**(self.stt_result or {}), **payload}
+        if self.on_user_transcript is not None:
+            try:
+                await self.on_user_transcript(payload)
+            except Exception as exc:
+                logger.error("RequestBridge on_user_transcript error: %s", exc)
+        if self.emit_web_events and not self.completed:
+            await self.queue.put(StreamEvent(user_transcript=payload))
 
     async def finish(
         self,

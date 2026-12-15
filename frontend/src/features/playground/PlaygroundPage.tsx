@@ -4,6 +4,7 @@ import {
   Activity,
   AlertTriangle,
   ClipboardCheck,
+  Loader2,
   Maximize2,
   MessageSquare,
   MessageSquarePlus,
@@ -15,6 +16,9 @@ import {
   Square,
   Trash2,
   TrendingUp,
+  Volume2,
+  VolumeX,
+  X,
 } from 'lucide-react';
 import {
   api,
@@ -26,6 +30,7 @@ import { ExamRunner } from '../../components/exam/ExamRunner';
 import { ExamResultCard } from '../../components/exam/ExamResultCard';
 import { MarkdownContent } from '../../components/MarkdownContent';
 import type { ExamResult, ProgressionApiResponse } from '../../components/exam/types';
+import { AudioBubblePlayer } from './AudioBubblePlayer';
 import { NewChatModal, type ExposedModel } from './NewChatModal';
 import { ProgressionPanel, hasActiveQuiz } from './ProgressionPanel';
 import { SessionSidebar } from './SessionSidebar';
@@ -36,11 +41,30 @@ import { useI18n } from '../../i18n';
 import {
   type ChatAudioPayload,
   type ChatMsg,
-  audioPayloadToDataUrl,
+  formatMessageTimestamp,
   parseOpenAISseLine,
 } from './chatUtils';
 
 export { parseOpenAISseLine };
+
+type AutoPlayMode = 'voice' | 'always' | 'off';
+const AUTOPLAY_STORAGE_KEY = 'openpipe_audio_autoplay';
+
+function loadAutoPlayMode(): AutoPlayMode {
+  try {
+    const v = localStorage.getItem(AUTOPLAY_STORAGE_KEY);
+    if (v === 'voice' || v === 'always' || v === 'off') return v;
+  } catch {
+    // ignore storage errors
+  }
+  return 'voice';
+}
+
+function formatRecordingTimer(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${s < 10 ? '0' : ''}${s}`;
+}
 
 export const PlaygroundPage: React.FC = () => {
   const { t } = useI18n();
@@ -56,6 +80,11 @@ export const PlaygroundPage: React.FC = () => {
   const [serverGenerating, setServerGenerating] = useState(false);
   const [serverGeneratingContent, setServerGeneratingContent] = useState('');
   const [sendingLabel, setSendingLabel] = useState('Thinking…');
+  const [liveStage, setLiveStage] = useState<string | null>(null);
+  const [autoPlayMode, setAutoPlayMode] = useState<AutoPlayMode>(loadAutoPlayMode);
+  const [revealedTsKey, setRevealedTsKey] = useState<string | null>(null);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
 
   const [trace, setTrace] = useState<RunTrace | null>(null);
   const [sessionState, setSessionState] = useState<Record<string, any> | null>(null);
@@ -77,6 +106,8 @@ export const PlaygroundPage: React.FC = () => {
   const endRef = useRef<HTMLDivElement | null>(null);
   const rightPaneRef = useRef<HTMLDivElement | null>(null);
   const lastSyncedSignatureRef = useRef<string>('');
+  const tsTimerRef = useRef<number | null>(null);
+  const recordingCancelledRef = useRef(false);
   const audioFileInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
@@ -89,9 +120,58 @@ export const PlaygroundPage: React.FC = () => {
 
   const activeSession = sessions.find((s) => s.id === activeSessionId) || null;
   const activeModelSlug = activeSession?.model_slug || '';
-  const activePipelineId =
-    activeSession?.pipeline_id || models.find((m) => m.id === activeModelSlug)?.pipeline_id || undefined;
+  const activeModelMeta =
+    models.find((m) => m.id === activeModelSlug) ||
+    models.find((m) => activeSession?.pipeline_id && m.pipeline_id === activeSession.pipeline_id) ||
+    null;
+  const activePipelineId = activeSession?.pipeline_id || activeModelMeta?.pipeline_id || undefined;
+  const activeModelHasStt = activeModelMeta ? Boolean(activeModelMeta.has_stt) : false;
+  const activeModelHasTts = Boolean(activeModelMeta?.has_tts);
   const quizLive = hasActiveQuiz(progression);
+
+  const cycleAutoPlayMode = () => {
+    setAutoPlayMode((prev) => {
+      const next: AutoPlayMode = prev === 'voice' ? 'always' : prev === 'always' ? 'off' : 'voice';
+      try {
+        localStorage.setItem(AUTOPLAY_STORAGE_KEY, next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const revealMessageTimestamp = useCallback((key: string) => {
+    if (tsTimerRef.current) {
+      window.clearTimeout(tsTimerRef.current);
+      tsTimerRef.current = null;
+    }
+    setRevealedTsKey((prev) => {
+      if (prev === key) return null;
+      tsTimerRef.current = window.setTimeout(() => {
+        setRevealedTsKey((cur) => (cur === key ? null : cur));
+      }, 3500);
+      return key;
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (tsTimerRef.current) window.clearTimeout(tsTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!recording) {
+      setRecordingSeconds(0);
+      return;
+    }
+    setRecordingSeconds(0);
+    const id = window.setInterval(() => {
+      setRecordingSeconds((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [recording]);
 
   const syncUrlSession = useCallback(
     (sid: string | null) => {
@@ -204,8 +284,11 @@ export const PlaygroundPage: React.FC = () => {
             role: m.role,
             content: m.content,
             runId: m.run_id || undefined,
+            createdAt: m.created_at || null,
             examResult: (m.metadata_json?.exam_result as ExamResult | undefined) || null,
             audio: (m.metadata_json?.audio as ChatAudioPayload | undefined) || null,
+            transcript: (m.metadata_json?.transcript as string | undefined) || null,
+            sttLanguage: (m.metadata_json?.stt_language as string | undefined) || null,
           })),
         );
         const lastRun = [...msgList].reverse().find((m) => m.run_id)?.run_id || undefined;
@@ -392,6 +475,24 @@ export const PlaygroundPage: React.FC = () => {
     if (activePipelineId) await fetchRuntimeInspector(activePipelineId, activeSessionId);
   };
 
+  const stageToLabel = useCallback(
+    (stage?: string | null): string => {
+      switch (stage) {
+        case 'transcribing':
+          return t('chat.stageTranscribing');
+        case 'preparing':
+          return t('chat.stagePreparing');
+        case 'thinking':
+          return t('chat.stageThinking');
+        case 'synthesizing':
+          return t('chat.stageSynthesizing');
+        default:
+          return t('chat.stageThinking');
+      }
+    },
+    [t],
+  );
+
   const dispatchTurn = async (
     userText: string,
     displayUserText?: string,
@@ -401,8 +502,19 @@ export const PlaygroundPage: React.FC = () => {
 
     const sid = activeSessionId;
     const pid = activePipelineId;
+    const nowIso = new Date().toISOString();
     const cleanUserDisplay = displayUserText || userText || '🎤 Voice message';
-    const visibleHistory: ChatMsg[] = [...messages, { role: 'user', content: cleanUserDisplay }];
+    const userMsgObj: ChatMsg = {
+      role: 'user',
+      content: cleanUserDisplay,
+      createdAt: nowIso,
+      audio: inputAudio ? { data: inputAudio.data, format: inputAudio.format } : null,
+    };
+    const visibleHistory: ChatMsg[] = [...messages, userMsgObj];
+    const shouldAutoPlayReply =
+      autoPlayMode === 'always' || (autoPlayMode === 'voice' && Boolean(inputAudio));
+    const requestedModalities =
+      inputAudio || autoPlayMode === 'always' ? ['text', 'audio'] : ['text'];
     const latestContent: any = inputAudio
       ? [
           ...(userText.trim() ? [{ type: 'text', text: userText.trim() }] : []),
@@ -410,18 +522,19 @@ export const PlaygroundPage: React.FC = () => {
         ]
       : userText;
     const apiHistory = [
-      ...messages.map((m) => ({ role: m.role, content: m.content })),
+      ...messages.map((m) => ({ role: m.role, content: m.transcript || m.content })),
       { role: 'user', content: latestContent },
     ];
-    setMessages([...visibleHistory, { role: 'assistant', content: '' }]);
+    setMessages([...visibleHistory, { role: 'assistant', content: '', createdAt: nowIso }]);
+    setLiveStage(inputAudio ? 'transcribing' : 'thinking');
     setSendingLabel(
       inputAudio
-        ? t('chat.processingVoice')
+        ? t('chat.stageTranscribing')
         : userText.includes('[OPENPIPE_EXAM_SUBMISSION]')
         ? 'Grading your answers & updating your plan…'
         : /\b(welcome placement test|exercises|test me|take the exam)\b/i.test(userText)
         ? 'Preparing your interactive quiz…'
-        : 'Thinking…',
+        : t('chat.stageThinking'),
     );
     setSending(true);
     setMobileTab('chat');
@@ -429,6 +542,7 @@ export const PlaygroundPage: React.FC = () => {
     let finalAssistantText = '';
     let finalAssistantAudio: ChatAudioPayload | null = null;
     let runId = '';
+    let currentHistory = visibleHistory;
 
     try {
       const resp = await fetch('/api/v1/chat-sessions/completions', {
@@ -443,7 +557,7 @@ export const PlaygroundPage: React.FC = () => {
           model: activeModelSlug,
           user: sid,
           stream: true,
-          modalities: ['text', 'audio'],
+          modalities: requestedModalities,
           messages: apiHistory,
           openpipe_display_user_content: cleanUserDisplay,
         }),
@@ -455,7 +569,10 @@ export const PlaygroundPage: React.FC = () => {
         const errJson = await resp.json().catch(() => ({ error: { message: `HTTP ${resp.status}` } }));
         const errText = errJson?.error?.message || `HTTP ${resp.status}`;
         finalAssistantText = `[Error]: ${errText}`;
-        setMessages([...visibleHistory, { role: 'assistant', content: finalAssistantText, runId }]);
+        setMessages([
+          ...currentHistory,
+          { role: 'assistant', content: finalAssistantText, runId, createdAt: new Date().toISOString() },
+        ]);
         return;
       }
 
@@ -472,16 +589,47 @@ export const PlaygroundPage: React.FC = () => {
           buffer = lines.pop() || '';
           for (const line of lines) {
             const parsed = parseOpenAISseLine(line);
+            if (parsed.stage) {
+              setLiveStage(parsed.stage);
+              setSendingLabel(stageToLabel(parsed.stage));
+            }
+            if (parsed.userTranscript) {
+              const updatedUser: ChatMsg = {
+                ...currentHistory[currentHistory.length - 1],
+                transcript: parsed.userTranscript.text,
+                sttLanguage: parsed.userTranscript.language || null,
+              };
+              currentHistory = [...currentHistory.slice(0, -1), updatedUser];
+              setMessages([
+                ...currentHistory,
+                {
+                  role: 'assistant',
+                  content: acc,
+                  runId,
+                  createdAt: new Date().toISOString(),
+                  audio: finalAssistantAudio,
+                  autoPlayAudio: Boolean(finalAssistantAudio && shouldAutoPlayReply),
+                },
+              ]);
+            }
             if (parsed.delta) {
               acc += parsed.delta;
             }
             if (parsed.audio) {
               finalAssistantAudio = parsed.audio;
+              setLiveStage(null);
             }
             if (parsed.delta || parsed.audio) {
               setMessages([
-                ...visibleHistory,
-                { role: 'assistant', content: acc, runId, audio: finalAssistantAudio },
+                ...currentHistory,
+                {
+                  role: 'assistant',
+                  content: acc,
+                  runId,
+                  createdAt: new Date().toISOString(),
+                  audio: finalAssistantAudio,
+                  autoPlayAudio: Boolean(finalAssistantAudio && shouldAutoPlayReply),
+                },
               ]);
             }
           }
@@ -492,8 +640,15 @@ export const PlaygroundPage: React.FC = () => {
         finalAssistantText = data?.choices?.[0]?.message?.content || '';
         finalAssistantAudio = (data?.choices?.[0]?.message?.audio as ChatAudioPayload | undefined) || null;
         setMessages([
-          ...visibleHistory,
-          { role: 'assistant', content: finalAssistantText, runId, audio: finalAssistantAudio },
+          ...currentHistory,
+          {
+            role: 'assistant',
+            content: finalAssistantText,
+            runId,
+            createdAt: new Date().toISOString(),
+            audio: finalAssistantAudio,
+            autoPlayAudio: Boolean(finalAssistantAudio && shouldAutoPlayReply),
+          },
         ]);
       }
 
@@ -512,11 +667,12 @@ export const PlaygroundPage: React.FC = () => {
 
       if (gradedExamResult) {
         setMessages([
-          ...visibleHistory,
+          ...currentHistory,
           {
             role: 'assistant',
             content: finalAssistantText,
             runId,
+            createdAt: new Date().toISOString(),
             examResult: gradedExamResult,
             audio: finalAssistantAudio,
           },
@@ -536,9 +692,33 @@ export const PlaygroundPage: React.FC = () => {
         }, 1200);
       }
     } catch (err: any) {
-      setMessages([...visibleHistory, { role: 'assistant', content: `[Network Error]: ${err?.message}` }]);
+      setMessages([
+        ...currentHistory,
+        { role: 'assistant', content: `[Network Error]: ${err?.message}`, createdAt: new Date().toISOString() },
+      ]);
     } finally {
+      setLiveStage(null);
       setSending(false);
+    }
+  };
+
+  const handleSpeakMessage = async (msgId: string) => {
+    if (!activeSessionId || speakingMsgId) return;
+    setSpeakingMsgId(msgId);
+    try {
+      const res = await api.post<{ audio: ChatAudioPayload }>(
+        `/api/v1/chat-sessions/${activeSessionId}/messages/${msgId}/speak`,
+      );
+      const audio = res.data?.audio;
+      if (audio?.data) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === msgId ? { ...m, audio, autoPlayAudio: true } : m)),
+        );
+      }
+    } catch {
+      // ignore transient error
+    } finally {
+      setSpeakingMsgId(null);
     }
   };
 
@@ -562,8 +742,16 @@ export const PlaygroundPage: React.FC = () => {
       reader.readAsDataURL(blob);
     });
 
+  const handleCancelRecording = () => {
+    if (!recording || !mediaRecorderRef.current) return;
+    recordingCancelledRef.current = true;
+    mediaRecorderRef.current.stop();
+    setRecording(false);
+  };
+
   const handleToggleRecording = async () => {
     if (recording && mediaRecorderRef.current) {
+      recordingCancelledRef.current = false;
       mediaRecorderRef.current.stop();
       setRecording(false);
       return;
@@ -578,11 +766,17 @@ export const PlaygroundPage: React.FC = () => {
         : '';
       const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       recordedChunksRef.current = [];
+      recordingCancelledRef.current = false;
       recorder.ondataavailable = (ev) => {
         if (ev.data.size > 0) recordedChunksRef.current.push(ev.data);
       };
       recorder.onstop = async () => {
         stream.getTracks().forEach((tr) => tr.stop());
+        if (recordingCancelledRef.current) {
+          recordingCancelledRef.current = false;
+          recordedChunksRef.current = [];
+          return;
+        }
         const blob = new Blob(recordedChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
         if (blob.size < 100) return;
         const b64 = await blobToBase64(blob);
@@ -848,6 +1042,41 @@ export const PlaygroundPage: React.FC = () => {
               <div className="flex-1" />
             )}
 
+            {activeSession && activeModelHasTts && (
+              <button
+                type="button"
+                onClick={cycleAutoPlayMode}
+                title={
+                  autoPlayMode === 'voice'
+                    ? t('chat.autoPlayVoiceHint')
+                    : autoPlayMode === 'always'
+                    ? t('chat.autoPlayAlwaysHint')
+                    : t('chat.autoPlayOffHint')
+                }
+                aria-label={t('chat.autoPlayToggle')}
+                className={`px-2.5 py-2 rounded-full border text-[11px] font-semibold flex items-center gap-1.5 shadow-card shrink-0 transition-colors ${
+                  autoPlayMode === 'off'
+                    ? 'border-[#EAE4DA] bg-white text-[#8E8980] hover:border-[#D5CEC2]'
+                    : autoPlayMode === 'always'
+                    ? 'border-[#21201E] bg-[#21201E] text-white'
+                    : 'border-[#F7945E]/60 bg-[#FFF4ED] text-[#C85F28] hover:border-[#F7945E]'
+                }`}
+              >
+                {autoPlayMode === 'off' ? (
+                  <VolumeX className="w-3.5 h-3.5" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5" />
+                )}
+                <span className="hidden sm:inline">
+                  {autoPlayMode === 'voice'
+                    ? t('chat.autoPlayVoice')
+                    : autoPlayMode === 'always'
+                    ? t('chat.autoPlayAlways')
+                    : t('chat.autoPlayOff')}
+                </span>
+              </button>
+            )}
+
             {activeSession && (
               <button
                 type="button"
@@ -932,57 +1161,136 @@ export const PlaygroundPage: React.FC = () => {
                 </div>
               )}
 
-              {messages.map((m, idx) => (
-                <div key={m.id || idx} className="space-y-2">
-                  <div className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                    <div
-                      onClick={() => {
-                        if (m.runId && activeSessionId) {
-                          void fetchRuntimeInspector(activePipelineId, activeSessionId, m.runId);
-                        }
-                      }}
-                      className={`min-w-0 max-w-[90%] sm:max-w-[84%] rounded-3xl px-4 py-3 text-sm leading-relaxed overflow-hidden ${
-                        m.role === 'user'
-                          ? 'bg-[#21201E] text-white shadow-soft rounded-br-lg whitespace-pre-wrap'
-                          : 'bg-white border border-[#EAE4DA] text-[#1E1D1B] shadow-card rounded-bl-lg cursor-pointer hover:border-[#F7945E]/60'
-                      }`}
-                    >
-                      {m.role === 'assistant' ? (
-                        <div className="space-y-2.5">
-                          {m.content ? (
-                            <MarkdownContent content={m.content} />
-                          ) : sending && idx === messages.length - 1 ? (
-                            <span className="inline-flex items-center gap-2 text-xs font-medium text-[#7A746B]">
-                              <span className="w-2 h-2 rounded-full bg-[#F7945E] animate-pulse" />
-                              {sendingLabel}
-                            </span>
-                          ) : (
-                            ''
-                          )}
-                          {audioPayloadToDataUrl(m.audio) && (
-                            <div onClick={(e) => e.stopPropagation()} className="pt-1">
-                              <audio
-                                controls
-                                preload="metadata"
-                                src={audioPayloadToDataUrl(m.audio) || undefined}
-                                className="h-9 w-full min-w-[220px] max-w-sm"
-                              />
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        m.content
-                      )}
-                    </div>
-                  </div>
+              {messages.map((m, idx) => {
+                const msgKey = m.id || String(idx);
+                const tsLabel = formatMessageTimestamp(m.createdAt);
+                const showTs = Boolean(tsLabel && revealedTsKey === msgKey);
+                const isLastMsg = idx === messages.length - 1;
+                const isSynthesizingAudio = Boolean(
+                  m.role === 'assistant' && isLastMsg && sending && m.content && liveStage === 'synthesizing' && !m.audio,
+                );
+                const hasCustomUserNote =
+                  m.role === 'user' &&
+                  m.content &&
+                  m.content.trim() !== '🎤 Voice message' &&
+                  !m.content.trim().startsWith('🎤 ');
 
-                  {m.examResult && (
-                    <div className="max-w-full sm:max-w-[85%]">
-                      <ExamResultCard result={m.examResult} />
+                return (
+                  <div key={msgKey} className="space-y-1">
+                    <div className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                      <div
+                        onClick={() => {
+                          if (tsLabel) revealMessageTimestamp(msgKey);
+                          if (m.role === 'assistant' && m.runId && activeSessionId) {
+                            void fetchRuntimeInspector(activePipelineId, activeSessionId, m.runId);
+                          }
+                        }}
+                        className={`min-w-0 max-w-[90%] sm:max-w-[84%] rounded-3xl px-4 py-3 text-sm leading-relaxed overflow-hidden cursor-pointer transition-colors ${
+                          m.role === 'user'
+                            ? 'bg-[#21201E] text-white shadow-soft rounded-br-lg'
+                            : 'bg-white border border-[#EAE4DA] text-[#1E1D1B] shadow-card rounded-bl-lg hover:border-[#F7945E]/60'
+                        }`}
+                      >
+                        {m.role === 'assistant' ? (
+                          <div className="space-y-2.5">
+                            {m.content ? (
+                              <MarkdownContent content={m.content} />
+                            ) : sending && isLastMsg ? (
+                              <span className="inline-flex items-center gap-2 text-xs font-medium text-[#7A746B]">
+                                <span className="w-2 h-2 rounded-full bg-[#F7945E] animate-pulse" />
+                                {sendingLabel}
+                              </span>
+                            ) : (
+                              ''
+                            )}
+                            {isSynthesizingAudio && (
+                              <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF4ED] border border-[#FCD9C2] px-2.5 py-1 text-[11px] font-medium text-[#C85F28]">
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                                {t('chat.stageSynthesizing')}
+                              </div>
+                            )}
+                            {m.audio?.data && (
+                              <div className="pt-0.5">
+                                <AudioBubblePlayer
+                                  audio={m.audio}
+                                  variant="assistant"
+                                  autoPlay={Boolean(m.autoPlayAudio)}
+                                  speedTitle={t('chat.playbackSpeed')}
+                                />
+                              </div>
+                            )}
+                            {activeModelHasTts && !m.audio?.data && m.id && m.content && !sending && (
+                              <div className="flex justify-end pt-0.5">
+                                <button
+                                  type="button"
+                                  disabled={speakingMsgId !== null}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (m.id) void handleSpeakMessage(m.id);
+                                  }}
+                                  title={t('chat.listenReply')}
+                                  className="inline-flex items-center gap-1 rounded-full border border-[#EAE4DA] bg-[#FAF8F4] hover:border-[#F7945E] hover:text-[#C85F28] px-2.5 py-1 text-[11px] font-medium text-[#6E6A63] transition-colors disabled:opacity-50"
+                                >
+                                  {speakingMsgId === m.id ? (
+                                    <Loader2 className="w-3 h-3 animate-spin text-[#E57A42]" />
+                                  ) : (
+                                    <Volume2 className="w-3 h-3" />
+                                  )}
+                                  {t('chat.listenReply')}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ) : m.audio?.data ? (
+                          <div className="space-y-2">
+                            <AudioBubblePlayer
+                              audio={m.audio}
+                              variant="user"
+                              speedTitle={t('chat.playbackSpeed')}
+                            />
+                            {m.transcript ? (
+                              <div className="flex items-start gap-1.5 text-xs text-white/85 leading-relaxed whitespace-pre-wrap">
+                                {m.sttLanguage && m.sttLanguage !== 'auto' && (
+                                  <span className="mt-0.5 px-1.5 py-0.5 rounded bg-white/15 text-[9px] font-mono uppercase tracking-wider text-white/90 shrink-0">
+                                    {m.sttLanguage}
+                                  </span>
+                                )}
+                                <span className="italic">“{m.transcript}”</span>
+                              </div>
+                            ) : sending && idx === messages.length - 2 ? (
+                              <div className="text-[11px] text-white/65 italic">{t('chat.stageTranscribing')}</div>
+                            ) : null}
+                            {hasCustomUserNote && (
+                              <div className="text-xs text-white/90 whitespace-pre-wrap border-t border-white/10 pt-1.5">
+                                {m.content}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="whitespace-pre-wrap">{m.content}</div>
+                        )}
+                      </div>
                     </div>
-                  )}
-                </div>
-              ))}
+
+                    {tsLabel && (
+                      <div
+                        aria-hidden={!showTs}
+                        className={`flex ${m.role === 'user' ? 'justify-end pr-2' : 'justify-start pl-2'} transition-all duration-200 overflow-hidden ${
+                          showTs ? 'opacity-100 max-h-5' : 'opacity-0 max-h-0 pointer-events-none'
+                        }`}
+                      >
+                        <span className="text-[10px] font-mono text-[#8E8980]">{tsLabel}</span>
+                      </div>
+                    )}
+
+                    {m.examResult && (
+                      <div className="max-w-full sm:max-w-[85%] pt-1">
+                        <ExamResultCard result={m.examResult} />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
 
               {/* Reconnected while server is still finishing a background turn */}
               {!sending && serverGenerating && (
@@ -1039,44 +1347,71 @@ export const PlaygroundPage: React.FC = () => {
               className="hidden"
               onChange={(e) => void handleAudioFilePicked(e)}
             />
-            {canRecordAudio && (
+            {activeModelHasStt && canRecordAudio && (
+              <>
+                <button
+                  type="button"
+                  disabled={!activeModelSlug || sending}
+                  onClick={() => void handleToggleRecording()}
+                  title={recording ? t('chat.stopRecording') : t('chat.recordVoice')}
+                  className={`p-2.5 min-h-[44px] min-w-[44px] rounded-full border flex items-center justify-center shrink-0 shadow-card transition-colors ${
+                    recording
+                      ? 'border-rose-500 bg-rose-500 text-white animate-pulse'
+                      : 'border-[#EAE4DA] bg-white hover:border-[#F7945E] text-[#5C5852] hover:text-[#D4622A]'
+                  } disabled:opacity-40`}
+                >
+                  {recording ? <Square className="w-4 h-4 fill-current" /> : <Mic className="w-4 h-4" />}
+                </button>
+                {recording && (
+                  <button
+                    type="button"
+                    onClick={handleCancelRecording}
+                    title={t('chat.cancelRecording')}
+                    aria-label={t('chat.cancelRecording')}
+                    className="p-2.5 min-h-[44px] min-w-[44px] rounded-full border border-[#EAE4DA] bg-white hover:border-rose-400 text-[#6E6A63] hover:text-rose-600 flex items-center justify-center shrink-0 shadow-card transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </>
+            )}
+            {activeModelHasStt && !recording && (
               <button
                 type="button"
                 disabled={!activeModelSlug || sending}
-                onClick={() => void handleToggleRecording()}
-                title={recording ? t('chat.stopRecording') : t('chat.recordVoice')}
-                className={`p-2.5 min-h-[44px] min-w-[44px] rounded-full border flex items-center justify-center shrink-0 shadow-card transition-colors ${
-                  recording
-                    ? 'border-rose-500 bg-rose-500 text-white animate-pulse'
-                    : 'border-[#EAE4DA] bg-white hover:border-[#F7945E] text-[#5C5852] hover:text-[#D4622A]'
-                } disabled:opacity-40`}
+                onClick={() => audioFileInputRef.current?.click()}
+                title={t('chat.uploadAudio')}
+                className="p-2.5 min-h-[44px] min-w-[44px] rounded-full border border-[#EAE4DA] bg-white hover:border-[#F7945E] text-[#5C5852] hover:text-[#D4622A] disabled:opacity-40 flex items-center justify-center shrink-0 shadow-card transition-colors"
               >
-                {recording ? <Square className="w-4 h-4 fill-current" /> : <Mic className="w-4 h-4" />}
+                <Paperclip className="w-4 h-4" />
               </button>
             )}
-            <button
-              type="button"
-              disabled={!activeModelSlug || sending || recording}
-              onClick={() => audioFileInputRef.current?.click()}
-              title={t('chat.uploadAudio')}
-              className="p-2.5 min-h-[44px] min-w-[44px] rounded-full border border-[#EAE4DA] bg-white hover:border-[#F7945E] text-[#5C5852] hover:text-[#D4622A] disabled:opacity-40 flex items-center justify-center shrink-0 shadow-card transition-colors"
-            >
-              <Paperclip className="w-4 h-4" />
-            </button>
-            <textarea
-              rows={1}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  void sendMessage(e);
-                }
-              }}
-              placeholder={recording ? t('chat.recordingNow') : t('chat.inputPlaceholder', { model: activeModelSlug })}
-              disabled={!activeModelSlug || sending || recording}
-              className="flex-1 min-w-0 max-h-32 rounded-2xl border border-[#EAE4DA] bg-white px-4 py-2.5 text-sm text-[#1E1D1B] placeholder:text-[#9A948A] shadow-card focus:border-[#F7945E] focus:outline-none resize-none"
-            />
+            {recording ? (
+              <div className="flex-1 min-w-0 min-h-[44px] rounded-2xl border border-rose-200 bg-rose-50/70 px-4 py-2.5 flex items-center justify-between gap-2 text-sm text-rose-700 font-medium shadow-card">
+                <span className="inline-flex items-center gap-2 truncate">
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse shrink-0" />
+                  <span className="truncate">{t('chat.recordingNow')}</span>
+                </span>
+                <span className="font-mono text-xs font-bold shrink-0">
+                  {formatRecordingTimer(recordingSeconds)}
+                </span>
+              </div>
+            ) : (
+              <textarea
+                rows={1}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void sendMessage(e);
+                  }
+                }}
+                placeholder={t('chat.inputPlaceholder', { model: activeModelSlug })}
+                disabled={!activeModelSlug || sending}
+                className="flex-1 min-w-0 max-h-32 rounded-2xl border border-[#EAE4DA] bg-white px-4 py-2.5 text-sm text-[#1E1D1B] placeholder:text-[#9A948A] shadow-card focus:border-[#F7945E] focus:outline-none resize-none"
+              />
+            )}
             <button
               type="submit"
               disabled={!activeModelSlug || !input.trim() || sending || recording}

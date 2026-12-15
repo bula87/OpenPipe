@@ -3,10 +3,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from sqlalchemy import select
+
 from app.core.llm_context import merge_llm_context, read_llm_context
 from app.core.protocol import PipelineMessage, extract_text_data
+from app.database import AsyncSessionLocal
 from app.engine.llm_helper import call_llm_batch
 from app.plugins.base import BasePlugin
+from app.plugins.utilities.rag.models import RagChunk
 from app.schemas.plugin import IOPortDecl, LlmContextContribution, NodeManifest, PluginManifest
 
 _DEFAULT_REWRITER_PROMPT = """\
@@ -104,6 +108,32 @@ class QueryRewriterPlugin(BasePlugin):
         max_turns = max(0, int(config.get("max_history_turns", 4) or 4))
         history = ((read_llm_context(msg).get("memory") or {}).get("working_history") or [])[-(max_turns * 2) :]
         prompt = str(config.get("system_prompt") or _DEFAULT_REWRITER_PROMPT)
+
+        # Fast-skip rewrite LLM call when there is no conversation history (turn 1) or no RAG/LTM chunks in DB
+        skip_reason = ""
+        if not history:
+            skip_reason = "first turn"
+        else:
+            try:
+                async with AsyncSessionLocal() as db:
+                    has_any_chunk = (await db.execute(select(RagChunk.id).limit(1))).scalar_one_or_none()
+                if has_any_chunk is None:
+                    skip_reason = "no KB/LTM data"
+            except Exception:
+                pass
+
+        if skip_reason:
+            new_ctx = merge_llm_context(msg, routing={"retrieval_query": raw_text})
+            new_ctx["retrieval_query"] = raw_text
+            new_ctx["trace_summary"] = f"skipped rewrite ({skip_reason}); query='{raw_text[:70]}'"
+            return PipelineMessage(
+                session_id=msg.session_id,
+                source_node_id=config.get("node_id", "query_rewriter"),
+                format=msg.format,
+                stream_type=msg.stream_type,
+                data=msg.data,
+                context=new_ctx,
+            )
 
         rewritten = await call_llm_batch(
             primary_provider_id=config.get("rewriter_provider_id"),

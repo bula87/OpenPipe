@@ -50,6 +50,21 @@ class _Sentinel:
 _SENTINEL = _Sentinel()
 _TERMINATE_BRANCH_CONTEXT_KEY = "__terminate_branch__"
 
+_STAGE_BY_NODE_TYPE: Dict[str, str] = {
+    "universal_stt": "transcribing",
+    "working_memory": "preparing",
+    "rag_retrieval": "preparing",
+    "ltm_retrieval": "preparing",
+    "session_state": "preparing",
+    "progression_tracker": "preparing",
+    "user_settings": "preparing",
+    "intent_extractor": "preparing",
+    "query_rewriter": "preparing",
+    "universal_llm": "thinking",
+    "universal_tts": "synthesizing",
+}
+_POST_LLM_PORTS = {"updater_input", "update_input"}
+
 
 def _port_supports_stream(target_port: dict | None) -> bool:
     if not target_port:
@@ -306,6 +321,17 @@ class PipelineEngine:
         merged_config["pipeline_id"] = self.pipeline_id
 
         plugin_instance = plugin_cls()
+
+        # Emit real-time stage progress to Studio Web UI (no-op for external OpenAI API clients)
+        req_id = str((message.context or {}).get("request_id") or "")
+        stage_name = _STAGE_BY_NODE_TYPE.get(node_type)
+        if req_id and stage_name and input_port_id not in _POST_LLM_PORTS:
+            from app.plugins.endpoints.openai_api.plugin import OpenAIApiPlugin
+
+            bridge = OpenAIApiPlugin.get_bridge(req_id)
+            if bridge is not None:
+                await bridge.push_stage(stage_name)
+
         t0 = time.perf_counter()
         port_results: Dict[Optional[str], PipelineMessage]
         step_status = "ok"

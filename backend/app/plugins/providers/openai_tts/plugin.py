@@ -254,7 +254,7 @@ class OpenAITTSPlugin(BasePlugin):
                         id="text_input",
                         label="Text",
                         io_type="text",
-                        stream_modes=["batch"],
+                        stream_modes=["stream", "batch"],
                         required=True,
                     ),
                 ],
@@ -263,7 +263,7 @@ class OpenAITTSPlugin(BasePlugin):
                         id="audio_output",
                         label="Audio + Text",
                         io_type="any",
-                        stream_modes=["batch"],
+                        stream_modes=["stream", "batch"],
                         required=True,
                     ),
                 ],
@@ -274,82 +274,33 @@ class OpenAITTSPlugin(BasePlugin):
     async def on_app_shutdown(cls) -> None:
         await close_shared_client()
 
-    async def execute_node(
-        self,
-        node_type_id: str,
+    @staticmethod
+    async def synthesize_text(
+        *,
         config: dict,
-        input_port_id: str | None,
-        input_data: Any,
-    ) -> Any:
-        if node_type_id != "universal_tts":
-            return input_data
+        text: str,
+        caller_audio: Optional[Dict[str, Any]] = None,
+    ) -> tuple[Optional[Dict[str, Any]], Optional[str], str]:
+        """Synthesize text via Primary + Failover TTS providers.
 
-        message = (
-            input_data
-            if isinstance(input_data, PipelineMessage)
-            else PipelineMessage(
-                session_id="",
-                source_node_id=config.get("node_id", "universal_tts"),
-                format=PayloadFormat.TEXT,
-                data=str(input_data),
-                context={},
-            )
-        )
-
-        ctx = dict(message.context or {})
-        original_text = extract_text_data(message)
-        if not original_text.strip() or is_pipeline_error_text(original_text):
-            out = PipelineMessage(
-                session_id=message.session_id,
-                source_node_id=config.get("node_id", "universal_tts"),
-                format=PayloadFormat.TEXT,
-                stream_type=StreamType.NONE,
-                data=original_text,
-                context=ctx,
-            )
-            out.context["trace_summary"] = "skipped TTS (empty or error text)"
-            return out
-
-        # Evaluate conditional trigger (always forced ON for /v1/audio/speech)
-        trigger = str(config.get("tts_trigger") or "always").strip().lower()
-        force_tts = bool(ctx.get("force_tts"))
-        had_audio_in = bool(ctx.get("had_input_audio"))
-        req_modalities = [str(m).lower() for m in (ctx.get("requested_modalities") or [])]
-
-        should_run = (
-            force_tts
-            or trigger == "always"
-            or (trigger == "when_audio_input" and (had_audio_in or "audio" in req_modalities))
-            or (trigger == "when_audio_requested" and "audio" in req_modalities)
-        )
-        if not should_run:
-            out = PipelineMessage(
-                session_id=message.session_id,
-                source_node_id=config.get("node_id", "universal_tts"),
-                format=PayloadFormat.TEXT,
-                stream_type=StreamType.NONE,
-                data=original_text,
-                context=ctx,
-            )
-            out.context["trace_summary"] = f"skipped TTS (trigger={trigger})"
-            return out
-
-        speak_text = strip_markdown_for_speech(original_text) if bool(config.get("strip_markdown", True)) else original_text
+        Returns `(audio_dict, error_message, trace_summary)`.
+        """
+        speak_text = strip_markdown_for_speech(text) if bool(config.get("strip_markdown", True)) else text
         if not speak_text.strip():
-            speak_text = original_text.strip()
+            speak_text = text.strip()
 
-        caller_audio = ctx.get("audio_params") if isinstance(ctx.get("audio_params"), dict) else {}
-        voice = str(caller_audio.get("voice") or config.get("voice") or "").strip()
-        fmt = str(caller_audio.get("format") or config.get("response_format") or "mp3").strip().lower()
+        c_audio = caller_audio if isinstance(caller_audio, dict) else {}
+        voice = str(c_audio.get("voice") or config.get("voice") or "").strip()
+        fmt = str(c_audio.get("format") or config.get("response_format") or "mp3").strip().lower()
         if fmt not in _MIME_BY_FORMAT:
             fmt = "mp3"
         try:
-            speed = float(caller_audio.get("speed") or config.get("speed") or 1.0)
+            speed = float(c_audio.get("speed") or config.get("speed") or 1.0)
         except (TypeError, ValueError):
             speed = 1.0
         speed = max(0.5, min(2.0, speed))
-        language = str(caller_audio.get("language") or config.get("language") or "Auto").strip()
-        instructions = str(caller_audio.get("instructions") or config.get("instructions") or "").strip()
+        language = str(c_audio.get("language") or config.get("language") or "Auto").strip()
+        instructions = str(c_audio.get("instructions") or config.get("instructions") or "").strip()
         timeout_secs = max(5.0, float(config.get("request_timeout") or _DEFAULT_TIMEOUT))
 
         candidates: List[Dict[str, Any]] = [config]
@@ -414,38 +365,180 @@ class OpenAITTSPlugin(BasePlugin):
                     resp_mime = (resp.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
                     mime = resp_mime if resp_mime.startswith("audio/") else _MIME_BY_FORMAT.get(fmt, "audio/mpeg")
                     b64_audio = base64.b64encode(audio_bytes).decode("ascii")
-
-                    ctx["output_audio"] = {
+                    audio_obj = {
                         "id": f"audio_{uuid.uuid4().hex[:16]}",
                         "data": b64_audio,
                         "format": fmt,
                         "mime_type": mime,
-                        "transcript": original_text,
+                        "transcript": text,
                         "size_bytes": len(audio_bytes),
                     }
-                    out = PipelineMessage(
-                        session_id=message.session_id,
-                        source_node_id=config.get("node_id", "universal_tts"),
-                        format=PayloadFormat.TEXT,
-                        stream_type=StreamType.NONE,
-                        data=original_text,
-                        context=ctx,
-                    )
-                    out.context["trace_summary"] = (
+                    summary = (
                         f"model={model} fmt={fmt} ({len(audio_bytes) / 1024:.1f} KB)"
                         + (" [failover]" if idx > 0 else "")
                     )
-                    return out
+                    return audio_obj, None, summary
                 except Exception as exc:
-                    last_err = str(exc)
+                    last_err = str(exc) or type(exc).__name__
                     if attempt < retries and _is_retryable_exc(exc):
                         await asyncio.sleep(0.35 * (attempt + 1))
                         continue
                     logger.warning("TTS provider %s (%s) failed: %s", base_url, model, exc)
                     break
 
-        # Graceful fallback: preserve text reply while flagging TTS error in context/trace
-        ctx["tts_error"] = last_err
+        return None, last_err, f"TTS failed (text preserved): {last_err[:120]}"
+
+    async def execute_node(
+        self,
+        node_type_id: str,
+        config: dict,
+        input_port_id: str | None,
+        input_data: Any,
+    ) -> Any:
+        if node_type_id != "universal_tts":
+            return input_data
+
+        message = (
+            input_data
+            if isinstance(input_data, PipelineMessage)
+            else PipelineMessage(
+                session_id="",
+                source_node_id=config.get("node_id", "universal_tts"),
+                format=PayloadFormat.TEXT,
+                data=str(input_data),
+                context={},
+            )
+        )
+
+        ctx = dict(message.context or {})
+
+        # Evaluate conditional trigger (always forced ON for /v1/audio/speech)
+        trigger = str(config.get("tts_trigger") or "always").strip().lower()
+        force_tts = bool(ctx.get("force_tts"))
+        had_audio_in = bool(ctx.get("had_input_audio"))
+        req_modalities = [str(m).lower() for m in (ctx.get("requested_modalities") or [])]
+
+        should_run = (
+            force_tts
+            or trigger == "always"
+            or (trigger == "when_audio_input" and had_audio_in)
+            or (trigger == "when_audio_requested" and "audio" in req_modalities)
+        )
+
+        # Non-blocking stream-through mode: forward every LLM token immediately to egress,
+        # then synthesize audio right after the final text token arrives.
+        if message.stream_type == StreamType.GENERATOR:
+            if not should_run:
+                ctx["trace_summary"] = f"skipped TTS (stream passthrough, trigger={trigger})"
+                return PipelineMessage(
+                    session_id=message.session_id,
+                    source_node_id=config.get("node_id", "universal_tts"),
+                    format=message.format,
+                    stream_type=StreamType.GENERATOR,
+                    data=message.data,
+                    context=ctx,
+                )
+
+            node_id = config.get("node_id", "universal_tts")
+            caller_audio = ctx.get("audio_params") if isinstance(ctx.get("audio_params"), dict) else {}
+
+            async def _stream_through_and_synthesize():
+                parts: List[str] = []
+                last_ctx = dict(ctx)
+                async for chunk in message.data:
+                    if isinstance(chunk, PipelineMessage):
+                        txt = extract_text_data(chunk)
+                        if txt:
+                            parts.append(txt)
+                        if chunk.context:
+                            last_ctx.update(chunk.context)
+                        yield chunk
+                    elif isinstance(chunk, str):
+                        if chunk:
+                            parts.append(chunk)
+                        yield chunk
+
+                full_text = "".join(parts)
+                llm_text = last_ctx.get("llm_text")
+                if isinstance(llm_text, str) and len(llm_text) >= len(full_text):
+                    full_text = llm_text
+
+                if not full_text.strip() or is_pipeline_error_text(full_text):
+                    return
+
+                req_id = str(last_ctx.get("request_id") or "")
+                if req_id:
+                    from app.plugins.endpoints.openai_api.plugin import OpenAIApiPlugin
+
+                    bridge = OpenAIApiPlugin.get_bridge(req_id)
+                    if bridge is not None:
+                        await bridge.push_stage("synthesizing")
+
+                audio_obj, tts_err, _summary = await self.synthesize_text(
+                    config=config,
+                    text=full_text,
+                    caller_audio=caller_audio,
+                )
+                tail_ctx = dict(last_ctx)
+                if audio_obj is not None:
+                    tail_ctx["output_audio"] = audio_obj
+                elif tts_err:
+                    tail_ctx["tts_error"] = tts_err
+                yield PipelineMessage(
+                    session_id=message.session_id,
+                    source_node_id=node_id,
+                    format=PayloadFormat.TEXT,
+                    stream_type=StreamType.NONE,
+                    data="",
+                    context=tail_ctx,
+                )
+
+            ctx["trace_summary"] = "stream-through text + post-stream TTS"
+            return PipelineMessage(
+                session_id=message.session_id,
+                source_node_id=node_id,
+                format=PayloadFormat.TEXT,
+                stream_type=StreamType.GENERATOR,
+                data=_stream_through_and_synthesize(),
+                context=ctx,
+            )
+
+        original_text = extract_text_data(message)
+        if not original_text.strip() or is_pipeline_error_text(original_text):
+            out = PipelineMessage(
+                session_id=message.session_id,
+                source_node_id=config.get("node_id", "universal_tts"),
+                format=PayloadFormat.TEXT,
+                stream_type=StreamType.NONE,
+                data=original_text,
+                context=ctx,
+            )
+            out.context["trace_summary"] = "skipped TTS (empty or error text)"
+            return out
+
+        if not should_run:
+            out = PipelineMessage(
+                session_id=message.session_id,
+                source_node_id=config.get("node_id", "universal_tts"),
+                format=PayloadFormat.TEXT,
+                stream_type=StreamType.NONE,
+                data=original_text,
+                context=ctx,
+            )
+            out.context["trace_summary"] = f"skipped TTS (trigger={trigger})"
+            return out
+
+        caller_audio = ctx.get("audio_params") if isinstance(ctx.get("audio_params"), dict) else {}
+        audio_obj, tts_err, summary = await self.synthesize_text(
+            config=config,
+            text=original_text,
+            caller_audio=caller_audio,
+        )
+        if audio_obj is not None:
+            ctx["output_audio"] = audio_obj
+        elif tts_err:
+            ctx["tts_error"] = tts_err
+
         out = PipelineMessage(
             session_id=message.session_id,
             source_node_id=config.get("node_id", "universal_tts"),
@@ -454,5 +547,5 @@ class OpenAITTSPlugin(BasePlugin):
             data=original_text,
             context=ctx,
         )
-        out.context["trace_summary"] = f"TTS failed (text preserved): {last_err[:120]}"
+        out.context["trace_summary"] = summary
         return out

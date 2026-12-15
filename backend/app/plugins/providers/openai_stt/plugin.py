@@ -414,6 +414,14 @@ class OpenAISTTPlugin(BasePlugin):
                         "duration": duration,
                         "segments": segments,
                     }
+
+                    req_id = str(ctx.get("request_id") or "")
+                    if req_id and transcript:
+                        from app.plugins.endpoints.openai_api.plugin import OpenAIApiPlugin
+
+                        bridge = OpenAIApiPlugin.get_bridge(req_id)
+                        if bridge is not None:
+                            await bridge.push_user_transcript(transcript, detected_lang)
                     out_msg = PipelineMessage(
                         session_id=message.session_id,
                         source_node_id=config.get("node_id", "universal_stt"),

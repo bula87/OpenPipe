@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, MessageSquarePlus, Search, Sparkles, Workflow, X } from 'lucide-react';
+import { ArrowRight, MessageSquarePlus, Mic, Search, Sparkles, Volume2, Workflow, X } from 'lucide-react';
 import { useI18n } from '../../i18n';
 
 export interface ExposedModel {
   id: string;
   description?: string;
   pipeline_id?: string;
+  has_stt?: boolean;
+  has_tts?: boolean;
 }
 
 interface NewChatModalProps {
@@ -125,7 +127,19 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
                     <Sparkles className="w-4 h-4" />
                   </span>
                   <div className="min-w-0 space-y-0.5">
-                    <div className="text-sm font-bold text-[#1E1D1B] font-mono truncate">{m.id}</div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-sm font-bold text-[#1E1D1B] font-mono truncate">{m.id}</span>
+                      {m.has_stt && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-[#EFF7F9] border border-[#CDE6EC] px-1.5 py-0.5 text-[10px] font-semibold text-[#1B6B7A]">
+                          <Mic className="w-2.5 h-2.5" /> STT
+                        </span>
+                      )}
+                      {m.has_tts && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FFF4ED] border border-[#FCD9C2] px-1.5 py-0.5 text-[10px] font-semibold text-[#C85F28]">
+                          <Volume2 className="w-2.5 h-2.5" /> TTS
+                        </span>
+                      )}
+                    </div>
                     {m.description && (
                       <p className="text-xs text-[#6E6A63] leading-relaxed line-clamp-2">{m.description}</p>
                     )}

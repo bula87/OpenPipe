@@ -74,6 +74,36 @@ def _extract_last_user_text(messages: List[Dict[str, Any]]) -> str:
     return ""
 
 
+def _extract_last_user_audio(messages: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Extract OpenAI input_audio payload from the latest user message (for Studio replay persistence)."""
+    for m in reversed(messages or []):
+        if isinstance(m, dict) and m.get("role") == "user":
+            content = m.get("content")
+            if isinstance(content, list):
+                for item in content:
+                    if isinstance(item, dict) and item.get("type") == "input_audio":
+                        inner = item.get("input_audio")
+                        if isinstance(inner, dict) and isinstance(inner.get("data"), str) and inner["data"]:
+                            fmt = str(inner.get("format") or "webm").strip().lower().lstrip(".")
+                            mime = str(
+                                inner.get("mime_type")
+                                or (
+                                    "audio/wav"
+                                    if fmt == "wav"
+                                    else "audio/ogg"
+                                    if fmt in ("ogg", "opus")
+                                    else "audio/webm"
+                                    if fmt == "webm"
+                                    else "audio/flac"
+                                    if fmt == "flac"
+                                    else "audio/mpeg"
+                                )
+                            )
+                            return {"data": inner["data"], "format": fmt, "mime_type": mime}
+            break
+    return None
+
+
 def _auto_session_title(text: str) -> str:
     cleaned = " ".join((text or "").strip().split())
     if not cleaned:
@@ -427,6 +457,7 @@ async def execute_chat_completions(
     )
     trace_store.register(trace)
 
+    client_mode = "web_ui" if (not require_api_key and (x_openpipe_client or "").strip().lower() == "web_ui") else "openai_api"
     initial_message = PipelineMessage(
         session_id=scoped_session_id,
         source_node_id=route.ingress_node_id,
@@ -444,41 +475,50 @@ async def execute_chat_completions(
             "requested_modalities": requested_modalities,
             "audio_params": audio_params,
             "client_ip": client_ip,
-            "client_mode": "web_ui" if (not require_api_key and (x_openpipe_client or "").strip().lower() == "web_ui") else "openai_api",
+            "client_mode": client_mode,
             "stream_requested": stream_requested,
         },
     )
 
     bridge = OpenAIApiPlugin.register_bridge(request_id)
+    bridge.emit_web_events = client_mode == "web_ui"
 
     # Server-side Studio Chat persistence: save the user message BEFORE running the pipeline
     # so disconnecting / closing a mobile browser mid-response NEVER loses the turn!
     persisted_session_id: Optional[str] = None
+    persisted_user_msg_id: Optional[str] = None
     target_session_id = (x_session_id or caller_user or "").strip()
     raw_user_text = _extract_last_user_text(messages)
+    user_audio_payload = _extract_last_user_audio(messages)
     display_user_text = str(body.get("openpipe_display_user_content") or "").strip() or raw_user_text
-    if persist_chat_session and target_session_id and display_user_text.strip():
+    if persist_chat_session and target_session_id and (display_user_text.strip() or user_audio_payload):
         sess_row = (
             await db.execute(select(ChatSession).where(ChatSession.id == target_session_id))
         ).scalar_one_or_none()
         if sess_row is not None:
             now_user = datetime.now(timezone.utc)
+            user_meta: Optional[Dict[str, Any]] = None
+            if user_audio_payload and len(user_audio_payload["data"]) <= 2 * 1024 * 1024:
+                user_meta = {"audio": user_audio_payload}
+            user_msg_id = str(uuid.uuid4())
             db.add(
                 ChatMessage(
-                    id=str(uuid.uuid4()),
+                    id=user_msg_id,
                     session_id=sess_row.id,
                     role="user",
-                    content=display_user_text,
+                    content=display_user_text or "🎤 Voice message",
+                    metadata_json=user_meta,
                     created_at=now_user,
                 )
             )
             if int(sess_row.message_count or 0) == 0 and (not sess_row.title or sess_row.title == "New Chat"):
-                sess_row.title = _auto_session_title(display_user_text)
+                sess_row.title = _auto_session_title(display_user_text or "🎤 Voice message")
             sess_row.message_count = int(sess_row.message_count or 0) + 1
-            sess_row.last_message_preview = " ".join(display_user_text.strip().split())[:140]
+            sess_row.last_message_preview = " ".join((display_user_text or "🎤 Voice message").strip().split())[:140]
             sess_row.updated_at = now_user
             await db.commit()
             persisted_session_id = sess_row.id
+            persisted_user_msg_id = user_msg_id
             _active_session_bridges.setdefault(persisted_session_id, []).append(bridge)
             logger.info("Persisted user chat turn for session=%s run=%s", persisted_session_id, request_id)
         else:
@@ -487,6 +527,36 @@ async def execute_chat_completions(
                 target_session_id,
                 request_id,
             )
+
+    async def _persist_user_transcript(stt_payload: Dict[str, Any]) -> None:
+        if not persisted_session_id or not persisted_user_msg_id:
+            return
+        transcript = str(stt_payload.get("text") or "").strip()
+        if not transcript:
+            return
+        lang = str(stt_payload.get("language") or "auto").strip()
+        try:
+            async with AsyncSessionLocal() as udb:
+                umsg = (
+                    await udb.execute(select(ChatMessage).where(ChatMessage.id == persisted_user_msg_id))
+                ).scalar_one_or_none()
+                if umsg is not None:
+                    meta = dict(umsg.metadata_json or {})
+                    meta["transcript"] = transcript
+                    if lang and lang != "auto":
+                        meta["stt_language"] = lang
+                    umsg.metadata_json = meta
+                sess_row = (
+                    await udb.execute(select(ChatSession).where(ChatSession.id == persisted_session_id))
+                ).scalar_one_or_none()
+                if sess_row is not None and (sess_row.title or "").strip() in ("New Chat", "🎤 Voice message"):
+                    sess_row.title = _auto_session_title(transcript)
+                await udb.commit()
+        except Exception as exc:
+            logger.debug("Failed to backfill STT transcript on user message %s: %s", persisted_user_msg_id, exc)
+
+    if persisted_session_id and persisted_user_msg_id:
+        bridge.on_user_transcript = _persist_user_transcript
 
     engine = PipelineEngine(
         route.pipeline.dag_json,
@@ -615,7 +685,23 @@ async def execute_chat_completions(
             final_usage: Optional[Dict[str, Any]] = None
             try:
                 while True:
-                    event = await bridge.queue.get()
+                    try:
+                        event = await asyncio.wait_for(bridge.queue.get(), timeout=15.0)
+                    except asyncio.TimeoutError:
+                        # Keep proxy / Cloudflare Tunnel connections alive during long multi-node runs
+                        yield ": keepalive\n\n"
+                        continue
+
+                    if event.stage:
+                        stage_frame = {"openpipe_event": {"type": "stage", "stage": event.stage}}
+                        yield f"data: {json.dumps(stage_frame, ensure_ascii=False)}\n\n"
+                        continue
+
+                    if event.user_transcript:
+                        tr_frame = {"openpipe_event": {"type": "user_transcript", **event.user_transcript}}
+                        yield f"data: {json.dumps(tr_frame, ensure_ascii=False)}\n\n"
+                        continue
+
                     if event.error:
                         err_chunk = {
                             "id": completion_id,

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { audioPayloadToDataUrl, formatRelativeTime, parseOpenAISseLine, stripPreviewMarkdown } from '../chatUtils';
+import {
+  audioPayloadToDataUrl,
+  formatMessageTimestamp,
+  formatRelativeTime,
+  parseOpenAISseLine,
+  stripPreviewMarkdown,
+} from '../chatUtils';
 
 describe('chatUtils', () => {
   it('strips markdown formatting for clean session previews', () => {
@@ -7,15 +13,23 @@ describe('chatUtils', () => {
     expect(stripPreviewMarkdown('```js\nconst x = 1;\n```\nHello world')).toBe('Hello world');
   });
 
-  it('parses OpenAI SSE data lines, audio deltas, and [DONE]', () => {
+  it('parses OpenAI SSE data lines, audio deltas, openpipe_event, and [DONE]', () => {
     expect(parseOpenAISseLine('data: {"choices":[{"delta":{"content":"Hola"}}]}')).toEqual({ delta: 'Hola' });
     expect(
       parseOpenAISseLine('data: {"choices":[{"delta":{"audio":{"id":"a1","data":"UklGRg==","format":"wav","mime_type":"audio/wav"}}}]}'),
     ).toEqual({
       audio: { id: 'a1', data: 'UklGRg==', format: 'wav', mime_type: 'audio/wav' },
     });
+    expect(parseOpenAISseLine('data: {"openpipe_event":{"type":"stage","stage":"synthesizing"}}')).toEqual({
+      stage: 'synthesizing',
+    });
+    expect(
+      parseOpenAISseLine('data: {"openpipe_event":{"type":"user_transcript","text":"Cześć!","language":"pl"}}'),
+    ).toEqual({
+      userTranscript: { text: 'Cześć!', language: 'pl' },
+    });
     expect(parseOpenAISseLine('data: [DONE]')).toEqual({ done: true });
-    expect(parseOpenAISseLine(': keep-alive')).toEqual({});
+    expect(parseOpenAISseLine(': keepalive')).toEqual({});
     expect(parseOpenAISseLine('data: not-json')).toEqual({});
   });
 
@@ -25,8 +39,10 @@ describe('chatUtils', () => {
     expect(audioPayloadToDataUrl(null)).toBeNull();
   });
 
-  it('formats recent UTC timestamps cleanly', () => {
+  it('formats recent UTC timestamps and message clocks cleanly', () => {
     expect(formatRelativeTime(null)).toBe('');
     expect(formatRelativeTime(new Date().toISOString())).toBe('just now');
+    expect(formatMessageTimestamp(null)).toBe('');
+    expect(formatMessageTimestamp(new Date().toISOString()).length).toBeGreaterThan(3);
   });
 });

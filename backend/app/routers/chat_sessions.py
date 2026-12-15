@@ -15,11 +15,14 @@ from app.core.registry import PluginRegistry
 from app.database import get_async_db
 from app.engine.model_router import list_exposed_models
 from app.models.chat_session import ChatMessage, ChatSession
+from app.models.pipeline import Pipeline
+from app.models.provider import Provider
 from app.plugins.endpoints.openai_api.router import (
     execute_chat_completions,
     get_session_generating_content,
     is_session_generating,
 )
+from app.plugins.providers.openai_tts.plugin import OpenAITTSPlugin
 
 router = APIRouter(prefix="/api/v1/chat-sessions", tags=["chat-sessions"])
 
@@ -98,6 +101,8 @@ async def list_studio_models(db: AsyncSession = Depends(get_async_db)):
     data = []
     for r in routes:
         created_ts = int(r.pipeline.created_at.timestamp()) if r.pipeline.created_at else int(time.time())
+        nodes = (r.pipeline.dag_json or {}).get("nodes") or []
+        node_types = {(n.get("data") or {}).get("plugin_type") for n in nodes if isinstance(n, dict)}
         data.append(
             {
                 "id": r.model_slug,
@@ -106,6 +111,8 @@ async def list_studio_models(db: AsyncSession = Depends(get_async_db)):
                 "owned_by": "openpipe",
                 "description": r.description,
                 "pipeline_id": r.pipeline.id,
+                "has_stt": "universal_stt" in node_types,
+                "has_tts": "universal_tts" in node_types,
             }
         )
     return {"object": "list", "data": data}
@@ -273,6 +280,83 @@ async def save_chat_turn(
         "user_message": _serialize_message(user_msg),
         "assistant_message": _serialize_message(asst_msg),
     }
+
+
+@router.post("/{session_id}/messages/{message_id}/speak")
+async def speak_chat_message(
+    session_id: str,
+    message_id: str,
+    db: AsyncSession = Depends(get_async_db),
+):
+    """On-demand TTS synthesis for an existing assistant message using the session pipeline's TTS node."""
+    sess = (await db.execute(select(ChatSession).where(ChatSession.id == session_id))).scalar_one_or_none()
+    if sess is None:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+
+    msg = (
+        await db.execute(
+            select(ChatMessage).where(ChatMessage.id == message_id, ChatMessage.session_id == session_id)
+        )
+    ).scalar_one_or_none()
+    if msg is None:
+        raise HTTPException(status_code=404, detail="Chat message not found")
+
+    existing_audio = (msg.metadata_json or {}).get("audio")
+    if isinstance(existing_audio, dict) and existing_audio.get("data"):
+        return {"audio": existing_audio, "cached": True}
+
+    text = (msg.content or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Message has no text to speak")
+
+    pipeline: Optional[Pipeline] = None
+    if sess.pipeline_id:
+        pipeline = (await db.execute(select(Pipeline).where(Pipeline.id == sess.pipeline_id))).scalar_one_or_none()
+    if pipeline is None and sess.model_slug:
+        routes = await list_exposed_models(db)
+        matched = next((r for r in routes if r.model_slug == sess.model_slug), None)
+        if matched:
+            pipeline = matched.pipeline
+    if pipeline is None:
+        raise HTTPException(status_code=404, detail="Pipeline for this chat session was not found")
+
+    nodes = (pipeline.dag_json or {}).get("nodes") or []
+    tts_node = next((n for n in nodes if (n.get("data") or {}).get("plugin_type") == "universal_tts"), None)
+    if tts_node is None:
+        raise HTTPException(status_code=400, detail="This pipeline does not have a Text-to-Speech (TTS) node configured")
+
+    node_data = dict(tts_node.get("data") or {})
+    pid = str(node_data.get("provider_instance_id") or "").strip()
+    if not pid:
+        raise HTTPException(status_code=400, detail="The pipeline's TTS node has no TTS provider selected")
+
+    prov = (await db.execute(select(Provider).where(Provider.id == pid))).scalar_one_or_none()
+    if prov is None:
+        raise HTTPException(status_code=404, detail="Configured TTS provider not found")
+
+    merged_cfg: Dict[str, Any] = dict(prov.config or {})
+    for k, v in node_data.items():
+        if v in (None, "") and k in merged_cfg:
+            continue
+        merged_cfg[k] = v
+
+    fo_id = str(node_data.get("failover_provider_id") or "").strip()
+    if fo_id:
+        fo_prov = (await db.execute(select(Provider).where(Provider.id == fo_id))).scalar_one_or_none()
+        if fo_prov is not None:
+            merged_cfg["_failover_provider_config"] = dict(fo_prov.config or {})
+
+    audio_obj, tts_err, _summary = await OpenAITTSPlugin.synthesize_text(config=merged_cfg, text=text)
+    if audio_obj is None:
+        raise HTTPException(status_code=502, detail=f"TTS synthesis failed: {tts_err or 'Unknown error'}")
+
+    if len(str(audio_obj.get("data") or "")) <= 2 * 1024 * 1024:
+        meta = dict(msg.metadata_json or {})
+        meta["audio"] = audio_obj
+        msg.metadata_json = meta
+        await db.commit()
+
+    return {"audio": audio_obj, "cached": False}
 
 
 @router.post("/{session_id}/clear")
