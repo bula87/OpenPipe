@@ -241,11 +241,9 @@ class ProgressionPlugin(BasePlugin):
         pid = str(ctx.get("pipeline_id") or config.get("pipeline_id") or "default")
         sid = str(ctx.get("session_id") or msg.session_id or "default")
         key = f"{pid}:{sid}"
-        if key in _skip_post_eval_keys:
-            _skip_post_eval_keys.discard(key)
-            _pending_user_turn.pop(key, None)
-            _pending_transcript.pop(key, None)
-            return
+        # Clear any stale skip marker from a previous aborted/read-only turn;
+        # _skip_post_eval_keys is only meant to skip _execute_update, never _execute_read.
+        _skip_post_eval_keys.discard(key)
 
         stages = parse_stages(config.get("stages_json"))
         user_text = extract_text_data(msg).strip()
