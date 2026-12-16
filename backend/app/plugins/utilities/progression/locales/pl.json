@@ -23,8 +23,12 @@
           "placeholder": "Domyślnie pierwszy etap (np. A1)"
         },
         "evaluator_provider_id": {
-          "title": "Dostawca LLM ewaluatora, planera i egzaminów",
-          "description": "Model LLM oceniający postępy, tworzący plany kroków, egzaminy i sprawdzający odpowiedzi otwarte."
+          "title": "LLM planera, egzaminów i oceniania (głęboki)",
+          "description": "Główny model LLM do tworzenia planów kroków, egzaminów/ćwiczeń oraz oceniania odpowiedzi otwartych (używany też do klasyfikacji, gdy szybki LLM jest pusty)."
+        },
+        "classifier_provider_id": {
+          "title": "Szybki LLM klasyfikacji i postępów (opcjonalnie)",
+          "description": "Opcjonalny mniejszy/szybszy model LLM do oceny postępów po turze, przełączania podfaz oraz klasyfikacji tak/nie. Gdy pusty, używa głównego modelu."
         },
         "failover_provider_id": {
           "title": "Zapasowy dostawca ewaluatora (opcjonalnie)"

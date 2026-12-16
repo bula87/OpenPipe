@@ -193,6 +193,16 @@ class ProgressionPlugin(BasePlugin):
             return {}
         return await self._execute_read(config, msg)
 
+    @staticmethod
+    async def _push_stage(request_id: str, stage: str) -> None:
+        if not request_id or not stage:
+            return
+        from app.plugins.endpoints.openai_api.plugin import OpenAIApiPlugin
+
+        bridge = OpenAIApiPlugin.get_bridge(request_id)
+        if bridge is not None:
+            await bridge.push_stage(stage)
+
     async def _ensure_stage_plan(
         self,
         *,
@@ -206,6 +216,7 @@ class ProgressionPlugin(BasePlugin):
         weak_areas: Optional[List[str]] = None,
         force_regenerate: bool = False,
         explanation_language: str = "English",
+        request_id: str = "",
     ) -> Optional[Dict[str, Any]]:
         if not bool(config.get("enable_step_plan", True)):
             return None
@@ -219,6 +230,7 @@ class ProgressionPlugin(BasePlugin):
         ):
             return row.plan_json
 
+        await self._push_stage(request_id, "planning")
         plan = await generate_stage_plan(
             provider_id=eval_pid,
             failover_provider_id=failover_pid,
@@ -238,6 +250,7 @@ class ProgressionPlugin(BasePlugin):
 
     async def _execute_read(self, config: dict, msg: PipelineMessage) -> dict:
         ctx = dict(msg.context or {})
+        req_id = str(ctx.get("request_id") or "")
         pid = str(ctx.get("pipeline_id") or config.get("pipeline_id") or "default")
         sid = str(ctx.get("session_id") or msg.session_id or "default")
         key = f"{pid}:{sid}"
@@ -255,7 +268,9 @@ class ProgressionPlugin(BasePlugin):
         _pending_transcript[f"{pid}:{sid}"] = (transcript, summary)
 
         eval_pid = str(config.get("evaluator_provider_id") or "").strip()
+        classifier_pid = str(config.get("classifier_provider_id") or "").strip() or eval_pid
         failover_pid = str(config.get("failover_provider_id") or "").strip() or None
+        classifier_failover_pid = failover_pid or (eval_pid if eval_pid and classifier_pid != eval_pid else None)
         default_adv_mode = str(config.get("default_advancement_mode") or "test_gated")
         allowed_qtypes = parse_allowed_question_types(config.get("allowed_question_types"))
         qcount = max(1, min(12, int(config.get("test_question_count") or 6)))
@@ -330,11 +345,12 @@ class ProgressionPlugin(BasePlugin):
             elif row.phase == "welcome_proposed":
                 reply_cls = await classify_test_proposal_reply(
                     user_text=user_text,
-                    provider_id=eval_pid,
-                    failover_provider_id=failover_pid,
+                    provider_id=classifier_pid,
+                    failover_provider_id=classifier_failover_pid,
                 )
                 if reply_cls == "accept":
                     row.phase = "welcome_test_in_progress"
+                    await self._push_stage(req_id, "generating_exam")
                     generated_exam = await generate_welcome_placement_exam(
                         provider_id=eval_pid,
                         failover_provider_id=failover_pid,
@@ -362,6 +378,7 @@ class ProgressionPlugin(BasePlugin):
                         eval_pid=eval_pid,
                         failover_pid=failover_pid,
                         explanation_language=explanation_lang,
+                        request_id=req_id,
                     )
                     await db.commit()
                     first_step = get_active_step(plan)
@@ -386,10 +403,12 @@ class ProgressionPlugin(BasePlugin):
                         db=db, row=row, config=config, stages=stages, current_idx=current_idx,
                         eval_pid=eval_pid, failover_pid=failover_pid,
                         explanation_language=explanation_lang,
+                        request_id=req_id,
                     )
                     turn_directive = f"Welcome test cancelled. Start smoothly at {current_stage['label']} Step 1."
                     await db.commit()
                 elif isinstance(row.active_test_json, dict) and row.active_test_json.get("questions"):
+                    await self._push_stage(req_id, "grading")
                     result = await grade_welcome_placement_exam(
                         provider_id=eval_pid,
                         failover_provider_id=failover_pid,
@@ -437,6 +456,7 @@ class ProgressionPlugin(BasePlugin):
                         weak_areas=result.get("weak_areas"),
                         force_regenerate=True,
                         explanation_language=explanation_lang,
+                        request_id=req_id,
                     )
                     await db.commit()
                     first_step = get_active_step(plan)
@@ -482,6 +502,7 @@ class ProgressionPlugin(BasePlugin):
                         "title": row.active_test_json.get("step_title") or f"Step {step_idx}",
                         "criteria": "",
                     }
+                    await self._push_stage(req_id, "grading")
                     result = await grade_step_skip_exam(
                         provider_id=eval_pid,
                         failover_provider_id=failover_pid,
@@ -557,6 +578,7 @@ class ProgressionPlugin(BasePlugin):
                                     db=db, row=row, config=config, stages=stages, current_idx=current_idx,
                                     eval_pid=eval_pid, failover_pid=failover_pid, force_regenerate=True,
                                     explanation_language=explanation_lang,
+                                    request_id=req_id,
                                 )
                                 nxt_s = get_active_step(new_plan)
                                 turn_directive = (
@@ -594,6 +616,7 @@ class ProgressionPlugin(BasePlugin):
                     eval_pid=eval_pid,
                     failover_pid=failover_pid,
                     explanation_language=explanation_lang,
+                    request_id=req_id,
                 )
 
                 nav_handled = False
@@ -687,6 +710,7 @@ class ProgressionPlugin(BasePlugin):
                                         db=db, row=row, config=config, stages=stages, current_idx=current_idx,
                                         eval_pid=eval_pid, failover_pid=failover_pid, force_regenerate=True,
                                         explanation_language=explanation_lang,
+                                        request_id=req_id,
                                     )
                                     nxt_s = get_active_step(new_plan)
                                     turn_directive = (
@@ -707,6 +731,7 @@ class ProgressionPlugin(BasePlugin):
                             cur_s = get_active_step(plan)
                             if cur_s:
                                 row.phase = "step_test_in_progress"
+                                await self._push_stage(req_id, "generating_exam")
                                 generated_exam = await generate_step_skip_exam(
                                     provider_id=eval_pid,
                                     failover_provider_id=failover_pid,
@@ -734,6 +759,7 @@ class ProgressionPlugin(BasePlugin):
                             cur_s = get_active_step(updated_plan)
                             if ev == "entered_checking" and cur_s and checking_style == "interactive_exercises":
                                 row.phase = "step_check_in_progress"
+                                await self._push_stage(req_id, "generating_exam")
                                 generated_exam = await generate_step_checking_exercises(
                                     provider_id=eval_pid,
                                     failover_provider_id=failover_pid,
@@ -772,6 +798,7 @@ class ProgressionPlugin(BasePlugin):
                             nav_handled = True
                             if cur_s and checking_style == "interactive_exercises":
                                 row.phase = "step_check_in_progress"
+                                await self._push_stage(req_id, "generating_exam")
                                 generated_exam = await generate_step_checking_exercises(
                                     provider_id=eval_pid,
                                     failover_provider_id=failover_pid,
@@ -817,6 +844,7 @@ class ProgressionPlugin(BasePlugin):
                         and not plan.get("awaiting_post_revisit_choice")
                     ):
                         row.phase = "step_check_in_progress"
+                        await self._push_stage(req_id, "generating_exam")
                         generated_exam = await generate_step_checking_exercises(
                             provider_id=eval_pid,
                             failover_provider_id=failover_pid,
@@ -844,6 +872,7 @@ class ProgressionPlugin(BasePlugin):
                 if not nav_handled and next_stage is not None:
                     if allow_on_demand and stage_mode == "test_gated" and detect_on_demand_test_request(user_text):
                         row.phase = "test_in_progress"
+                        await self._push_stage(req_id, "generating_exam")
                         generated_exam = await generate_structured_exam(
                             provider_id=eval_pid,
                             failover_provider_id=failover_pid,
@@ -903,11 +932,12 @@ class ProgressionPlugin(BasePlugin):
             elif row.phase == "test_proposed" and next_stage is not None:
                 reply_cls = await classify_test_proposal_reply(
                     user_text=user_text,
-                    provider_id=eval_pid,
-                    failover_provider_id=failover_pid,
+                    provider_id=classifier_pid,
+                    failover_provider_id=classifier_failover_pid,
                 )
                 if reply_cls == "accept":
                     row.phase = "test_in_progress"
+                    await self._push_stage(req_id, "generating_exam")
                     generated_exam = await generate_structured_exam(
                         provider_id=eval_pid,
                         failover_provider_id=failover_pid,
@@ -983,6 +1013,7 @@ class ProgressionPlugin(BasePlugin):
                             user_text = "\n".join(f"{qid}: {ans}" for qid, ans in collected.items())
 
                     if questions_all:
+                        await self._push_stage(req_id, "grading")
                         result = await grade_exam_submission(
                             provider_id=eval_pid,
                             failover_provider_id=failover_pid,
@@ -1049,6 +1080,8 @@ class ProgressionPlugin(BasePlugin):
                                 failover_pid=failover_pid,
                                 weak_areas=result.get("weak_areas"),
                                 force_regenerate=True,
+                                explanation_language=explanation_lang,
+                                request_id=req_id,
                             )
                         await db.commit()
 
@@ -1127,6 +1160,7 @@ class ProgressionPlugin(BasePlugin):
 
     async def _execute_update(self, config: dict, msg: PipelineMessage) -> None:
         ctx = dict(msg.context or {})
+        req_id = str(ctx.get("request_id") or "")
         pid = str(ctx.get("pipeline_id") or config.get("pipeline_id") or "default")
         sid = str(ctx.get("session_id") or msg.session_id or "default")
         assistant_text = extract_text_data(msg).strip()
@@ -1151,7 +1185,9 @@ class ProgressionPlugin(BasePlugin):
         transcript = f"{cached_tr}\nASSISTANT: {assistant_text[:800]}".strip() if cached_tr else f"USER: {user_text}\nASSISTANT: {assistant_text[:800]}"
 
         eval_pid = str(config.get("evaluator_provider_id") or "").strip()
+        classifier_pid = str(config.get("classifier_provider_id") or "").strip() or eval_pid
         failover_pid = str(config.get("failover_provider_id") or "").strip() or None
+        classifier_failover_pid = failover_pid or (eval_pid if eval_pid and classifier_pid != eval_pid else None)
         cadence = max(1, int(config.get("evaluation_cadence_turns") or 1))
         default_adv_mode = str(config.get("default_advancement_mode") or "test_gated")
         allow_demotion = bool(config.get("allow_demotion", True))
@@ -1189,10 +1225,10 @@ class ProgressionPlugin(BasePlugin):
             active_step = get_active_step(row.plan_json) if enable_step_plan else None
 
             eval_result = None
-            if eval_pid and (row.turns_in_stage % cadence == 0):
+            if classifier_pid and (row.turns_in_stage % cadence == 0):
                 eval_result = await evaluate_intermediate_progress(
-                    provider_id=eval_pid,
-                    failover_provider_id=failover_pid,
+                    provider_id=classifier_pid,
+                    failover_provider_id=classifier_failover_pid,
                     stages=stages,
                     current_idx=current_idx,
                     readiness_score=row.readiness_score,

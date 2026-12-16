@@ -1113,3 +1113,120 @@ def test_welcome_placement_test_still_offered_after_user_settings_onboarding(cli
     assert st2["welcome_handled"] is True
     assert st2["plan"] is None
 
+
+def test_proposal_reply_fast_path_polish_spanish_english(monkeypatch):
+    """Common PL/ES/EN accept & decline replies must resolve locally in <1ms without calling an LLM."""
+    import asyncio
+
+    import app.plugins.utilities.progression.evaluator as eval_mod
+
+    llm_called = []
+
+    async def _fail_if_called(**kwargs):
+        llm_called.append(kwargs)
+        return '{"intent": "other"}'
+
+    monkeypatch.setattr(eval_mod, "call_llm_batch", _fail_if_called)
+
+    async def _run():
+        assert await eval_mod.classify_test_proposal_reply(user_text="Zacznij od A1", provider_id="p1", failover_provider_id=None) == "decline"
+        assert await eval_mod.classify_test_proposal_reply(user_text="Pomiń test", provider_id="p1", failover_provider_id=None) == "decline"
+        assert await eval_mod.classify_test_proposal_reply(user_text="Start at A1", provider_id="p1", failover_provider_id=None) == "decline"
+        assert await eval_mod.classify_test_proposal_reply(user_text="Omitir", provider_id="p1", failover_provider_id=None) == "decline"
+        assert await eval_mod.classify_test_proposal_reply(user_text="Zróbmy test", provider_id="p1", failover_provider_id=None) == "accept"
+        assert await eval_mod.classify_test_proposal_reply(user_text="Chcę zrobić test", provider_id="p1", failover_provider_id=None) == "accept"
+
+    asyncio.run(_run())
+    assert llm_called == []
+
+
+def test_dual_llm_routes_fast_classifier_and_deep_planner(client, monkeypatch):
+    """Progression node routes plan/exam to deep evaluator LLM and per-turn evaluation/classification to fast classifier LLM."""
+    import app.plugins.providers.openai.plugin as openai_mod
+    import app.plugins.utilities.progression.plugin as prog_mod
+
+    manifest = prog_mod.ProgressionPlugin.get_manifest()
+    props = manifest.provided_nodes[0].config_schema["properties"]
+    assert "classifier_provider_id" in props
+    assert props["classifier_provider_id"]["target_capability"] == "llm"
+    assert "classifier_provider_id" not in manifest.provided_nodes[0].config_schema["required"]
+
+    deep_prov = client.post(
+        "/api/v1/providers",
+        json={
+            "name": "Deep LLM",
+            "plugin_type": "llm",
+            "plugin_subtype": "openai_provider",
+            "config": {"base_url": "http://mock-deep/v1", "model": "deep-120b", "api_key": "k"},
+        },
+    ).json()
+    fast_prov = client.post(
+        "/api/v1/providers",
+        json={
+            "name": "Fast LLM",
+            "plugin_type": "llm",
+            "plugin_subtype": "openai_provider",
+            "config": {"base_url": "http://mock-fast/v1", "model": "fast-35b", "api_key": "k"},
+        },
+    ).json()
+
+    recorded_calls = []
+
+    async def _fake_plan(**kwargs):
+        recorded_calls.append(("plan", kwargs["provider_id"], kwargs.get("failover_provider_id")))
+        return {
+            "plan_id": "p_dual",
+            "from_stage_id": "A1",
+            "from_stage_label": "A1",
+            "to_stage_id": "A2",
+            "to_stage_label": "A2",
+            "overview": "Test plan",
+            "enable_teach_and_check": False,
+            "active_step_index": 1,
+            "is_revisiting": False,
+            "sequential_redo_mode": False,
+            "awaiting_post_revisit_choice": False,
+            "steps": [{"index": 1, "id": "s1", "title": "Greetings", "guidance": "Teach hola", "criteria": "Say hola", "status": "in_progress", "ever_completed": False, "mastery_score": 0}],
+        }
+
+    async def _fake_eval(**kwargs):
+        recorded_calls.append(("eval", kwargs["provider_id"], kwargs.get("failover_provider_id")))
+        return {"readiness_score": 25, "completed_milestones": [], "active_step_mastery": 30, "active_step_completed": False, "decision": "stay", "reasoning": "ok"}
+
+    monkeypatch.setattr(prog_mod, "generate_stage_plan", _fake_plan)
+    monkeypatch.setattr(prog_mod, "evaluate_intermediate_progress", _fake_eval)
+
+    _create_progression_pipeline(
+        client,
+        deep_prov["id"],
+        "dual-llm-prog",
+        {
+            "classifier_provider_id": fast_prov["id"],
+            "enable_welcome_test": False,
+            "enable_step_plan": True,
+            "evaluation_cadence_turns": 1,
+        },
+    )
+
+    def handler(kind, url, body):
+        return _FakeResponse(200, json_data={"choices": [{"message": {"content": "Hola!"}}]})
+
+    async def _fake_client():
+        return _MockHttpClient(handler)
+
+    monkeypatch.setattr(openai_mod, "_get_shared_client", _fake_client)
+
+    resp = client.post(
+        "/v1/chat/completions",
+        headers={"X-Session-Id": "dual-llm-sess"},
+        json={"model": "dual-llm-prog", "stream": False, "messages": [{"role": "user", "content": "Hello"}]},
+    )
+    assert resp.status_code == 200
+    for _ in range(40):
+        if any(c[0] == "eval" for c in recorded_calls):
+            break
+        time.sleep(0.05)
+    assert ("plan", deep_prov["id"], None) in recorded_calls
+    assert ("eval", fast_prov["id"], deep_prov["id"]) in recorded_calls
+
+

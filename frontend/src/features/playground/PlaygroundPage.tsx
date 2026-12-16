@@ -549,6 +549,12 @@ export const PlaygroundPage: React.FC = () => {
           return t('chat.stageTranscribing');
         case 'preparing':
           return t('chat.stagePreparing');
+        case 'planning':
+          return t('chat.stagePlanning');
+        case 'generating_exam':
+          return t('chat.stageGeneratingExam');
+        case 'grading':
+          return t('chat.stageGrading');
         case 'thinking':
           return t('chat.stageThinking');
         case 'synthesizing':

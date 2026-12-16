@@ -23,8 +23,12 @@
           "placeholder": "Por defecto la primera etapa (ej. A1)"
         },
         "evaluator_provider_id": {
-          "title": "Proveedor LLM evaluador, planificador y exámenes",
-          "description": "LLM usado para evaluar progreso, generar planes por pasos, crear exámenes y calificar respuestas abiertas."
+          "title": "LLM planificador, de exámenes y calificación (profundo)",
+          "description": "LLM principal para generar planes por pasos, crear exámenes/ejercicios y calificar respuestas abiertas (también se usa para clasificación si el LLM rápido está vacío)."
+        },
+        "classifier_provider_id": {
+          "title": "LLM rápido de clasificación y progreso (opcional)",
+          "description": "LLM opcional más rápido/pequeño para evaluar el progreso por turno, avanzar subfases y clasificar respuestas sí/no. Si se deja vacío, usa el LLM principal."
         },
         "failover_provider_id": {
           "title": "Proveedor de respaldo del evaluador (opcional)"

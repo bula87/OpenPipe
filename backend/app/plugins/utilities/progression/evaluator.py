@@ -21,12 +21,15 @@ logger = logging.getLogger(__name__)
 
 _ACCEPT_RE = re.compile(
     r"\b(yes|yeah|yep|yup|sure|ok|okay|ready|let'?s\s+(do|go|start|begin)|start(\s+the)?\s+(exam|test)|"
-    r"take(\s+the)?\s+(exam|test)|i'?m\s+ready|go\s+ahead|si|sí|vamos|listo|lista|dale|tak|jasne|dawaj)\b",
+    r"take(\s+the)?\s+(exam|test)|i'?m\s+ready|go\s+ahead|si|sí|vamos|listo|lista|dale|hacer\s+el\s+test|"
+    r"tak|jasne|dawaj|zr[oó]bmy\s+test|chc[ęe]\s+(?:zrobi[ćc]\s+)?test|test\s+poziomuj[ąa]cy|test\s+umiejscowieniowy)\b",
     re.IGNORECASE,
 )
 _DECLINE_RE = re.compile(
     r"\b(no|nope|nah|not\s+yet|later|maybe\s+later|skip|postpone|wait|practice\s+more|"
-    r"not\s+ready|todav[ií]a\s+no|despu[eé]s|ahora\s+no|nie|p[oó][zź]niej)\b",
+    r"start\s+(?:directly\s+)?(?:at|from)\s+[a-z0-9]+|not\s+ready|"
+    r"todav[ií]a\s+no|despu[eé]s|ahora\s+no|omitir|empezar\s+(?:directamente\s+)?en\s+[a-z0-9]+|"
+    r"nie|p[oó][zź]niej|pomi[ńn]|zacznij(?:my)?\s+(?:od\s+razu\s+)?od\b|start\s+od\b)\b",
     re.IGNORECASE,
 )
 _ON_DEMAND_RE = re.compile(

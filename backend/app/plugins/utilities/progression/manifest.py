@@ -49,10 +49,17 @@ def build_progression_manifest() -> PluginManifest:
                         },
                         "evaluator_provider_id": {
                             "type": "string",
-                            "title": "Evaluator, Planner & Exam LLM Provider",
+                            "title": "Planner, Exam & Grading LLM (Deep / Smart)",
                             "ui:widget": "capability_instance_selector",
                             "target_capability": "llm",
-                            "description": "LLM used to evaluate progress, generate step-by-step plans, create exams, and grade open-ended answers.",
+                            "description": "Primary LLM used for generating step-by-step plans, creating exams/exercises, and grading open-ended answers (also used for classification if Fast Classifier LLM is empty).",
+                        },
+                        "classifier_provider_id": {
+                            "type": "string",
+                            "title": "Fast Classifier & Progress LLM (optional)",
+                            "ui:widget": "capability_instance_selector",
+                            "target_capability": "llm",
+                            "description": "Optional smaller/faster LLM for turn-by-turn progress/sub-phase evaluation and yes/no proposal classification. Falls back to the primary LLM when left empty.",
                         },
                         "failover_provider_id": {
                             "type": "string",
