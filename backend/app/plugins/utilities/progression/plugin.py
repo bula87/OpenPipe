@@ -298,15 +298,22 @@ class ProgressionPlugin(BasePlugin):
             stage_mode = resolve_stage_advancement_mode(current_stage, default_adv_mode)
 
             # ---------------------------------------------------------------
-            # A. Brand-new session: Offer one-time Welcome Placement Test
-            #    (Deferred if User Settings onboarding is still asking for required preferences)
+            # 0. Defer progression, Welcome Placement Test, and step-plan creation while
+            #    User Settings onboarding is still collecting required user preferences.
             # ---------------------------------------------------------------
-            if (
+            if onboarding_pending and row.phase == "active" and not row.welcome_handled and row.plan_json is None:
+                _skip_post_eval_keys.add(f"{pid}:{sid}")
+
+            # ---------------------------------------------------------------
+            # A. Brand-new session (or first turn right after onboarding finishes):
+            #    Offer one-time Welcome Placement Test
+            # ---------------------------------------------------------------
+            elif (
                 enable_welcome
                 and not onboarding_pending
                 and not row.welcome_handled
-                and row.total_turns == 0
                 and row.phase == "active"
+                and row.plan_json is None
             ):
                 row.welcome_handled = True
                 row.phase = "welcome_proposed"
@@ -380,6 +387,7 @@ class ProgressionPlugin(BasePlugin):
                     await self._ensure_stage_plan(
                         db=db, row=row, config=config, stages=stages, current_idx=current_idx,
                         eval_pid=eval_pid, failover_pid=failover_pid,
+                        explanation_language=explanation_lang,
                     )
                     turn_directive = f"Welcome test cancelled. Start smoothly at {current_stage['label']} Step 1."
                     await db.commit()
@@ -550,6 +558,7 @@ class ProgressionPlugin(BasePlugin):
                                 new_plan = await self._ensure_stage_plan(
                                     db=db, row=row, config=config, stages=stages, current_idx=current_idx,
                                     eval_pid=eval_pid, failover_pid=failover_pid, force_regenerate=True,
+                                    explanation_language=explanation_lang,
                                 )
                                 nxt_s = get_active_step(new_plan)
                                 turn_directive = (
@@ -586,6 +595,7 @@ class ProgressionPlugin(BasePlugin):
                     current_idx=current_idx,
                     eval_pid=eval_pid,
                     failover_pid=failover_pid,
+                    explanation_language=explanation_lang,
                 )
 
                 nav_handled = False
@@ -678,6 +688,7 @@ class ProgressionPlugin(BasePlugin):
                                     new_plan = await self._ensure_stage_plan(
                                         db=db, row=row, config=config, stages=stages, current_idx=current_idx,
                                         eval_pid=eval_pid, failover_pid=failover_pid, force_regenerate=True,
+                                        explanation_language=explanation_lang,
                                     )
                                     nxt_s = get_active_step(new_plan)
                                     turn_directive = (

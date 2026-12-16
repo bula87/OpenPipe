@@ -1031,3 +1031,85 @@ def test_cefr_spanish_curriculum_depth_and_stage_prefix_sanitizer():
     assert prog_planner._clean_step_title("prologue: The Mysterious Letter", "Step 1", stage_ids=["prologue"]) == "The Mysterious Letter"
     assert prog_planner._clean_step_title("Ser vs estar vs hay", "Step 6") == "Ser vs estar vs hay"
 
+
+def test_welcome_placement_test_still_offered_after_user_settings_onboarding(client, monkeypatch):
+    """When User Settings onboarding takes Turn 1 (e.g. asking native language), Turn 2 MUST still offer the Welcome Placement Test."""
+    from app.plugins.utilities.user_settings.plugin import DEFAULT_FIELDS_JSON as US_FIELDS
+
+    prov = client.post(
+        "/api/v1/providers",
+        json={
+            "name": "Onboard Welcome Mock LLM",
+            "plugin_type": "llm",
+            "plugin_subtype": "openai_provider",
+            "config": {"base_url": "http://mock-onboard/v1", "model": "mock-gpt", "api_key": "k"},
+        },
+    ).json()
+
+    dag = {
+        "nodes": [
+            {"id": "n_in", "type": "custom_node", "position": {"x": 0, "y": 0}, "data": {"plugin_type": "openai_api_ingress", "placement": "edge_ingress", "model_slug": "onboard-welcome", "history_mode": "auto"}},
+            {"id": "n_us", "type": "custom_node", "position": {"x": 150, "y": 0}, "data": {"plugin_type": "user_settings", "placement": "middle", "fields_json": US_FIELDS}},
+            {
+                "id": "n_prog",
+                "type": "custom_node",
+                "position": {"x": 300, "y": 0},
+                "data": {
+                    "plugin_type": "progression_tracker",
+                    "placement": "middle",
+                    "evaluator_provider_id": prov["id"],
+                    "stages_json": default_stages_json("cefr_spanish"),
+                    "enable_welcome_test": True,
+                    "welcome_test_question_count": 6,
+                    "enable_step_plan": True,
+                    "steps_per_stage": 10,
+                },
+            },
+            {"id": "n_llm", "type": "custom_node", "position": {"x": 450, "y": 0}, "data": {"plugin_type": "universal_llm", "placement": "middle", "provider_instance_id": prov["id"], "streaming": False}},
+            {"id": "n_out", "type": "custom_node", "position": {"x": 600, "y": 0}, "data": {"plugin_type": "openai_api_egress", "placement": "edge_egress"}},
+        ],
+        "edges": [
+            {"id": "e1", "source": "n_in", "sourceHandle": "text_output", "target": "n_us", "targetHandle": "read_input"},
+            {"id": "e2", "source": "n_us", "sourceHandle": "read_output", "target": "n_prog", "targetHandle": "read_input"},
+            {"id": "e3", "source": "n_prog", "sourceHandle": "read_output", "target": "n_llm", "targetHandle": "text_input"},
+            {"id": "e4", "source": "n_llm", "sourceHandle": "text_output", "target": "n_out", "targetHandle": "text_input"},
+            {"id": "e5", "source": "n_llm", "sourceHandle": "text_output", "target": "n_prog", "targetHandle": "update_input"},
+        ],
+    }
+    pipe = client.post("/api/v1/pipelines", json={"name": "Onboard Welcome", "dag_json": dag}).json()
+    client.put(f"/api/v1/pipelines/{pipe['id']}", json={"is_enabled": True})
+
+    def handler(kind, url, body):
+        return _FakeResponse(200, json_data={"choices": [{"message": {"content": "Reply"}}]})
+
+    async def _fake_client():
+        return _MockHttpClient(handler)
+
+    monkeypatch.setattr(openai_mod, "_get_shared_client", _fake_client)
+    sess = "onboard-then-welcome"
+
+    # Turn 1: User just says "Cześć!" -> user_settings asks for native language; progression MUST defer (no plan, no turn count, welcome_handled=False)
+    r1 = client.post(
+        "/v1/chat/completions",
+        headers={"X-Session-Id": sess},
+        json={"model": "onboard-welcome", "stream": False, "messages": [{"role": "user", "content": "Cześć!"}]},
+    )
+    assert r1.status_code == 200
+    st1 = client.get("/api/v1/progression", params={"pipeline_id": pipe["id"], "session_key": sess}).json()["state"]
+    assert st1["phase"] == "active"
+    assert st1["welcome_handled"] is False
+    assert st1["plan"] is None
+    assert st1["total_turns"] == 0
+
+    # Turn 2: User replies "Po polsku" -> onboarding completes -> Welcome Placement Test MUST now be offered!
+    r2 = client.post(
+        "/v1/chat/completions",
+        headers={"X-Session-Id": sess},
+        json={"model": "onboard-welcome", "stream": False, "messages": [{"role": "user", "content": "Po polsku"}]},
+    )
+    assert r2.status_code == 200
+    st2 = client.get("/api/v1/progression", params={"pipeline_id": pipe["id"], "session_key": sess}).json()["state"]
+    assert st2["phase"] == "welcome_proposed"
+    assert st2["welcome_handled"] is True
+    assert st2["plan"] is None
+

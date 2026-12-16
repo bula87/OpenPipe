@@ -779,7 +779,7 @@ def build_progression_context(
 
     lines: List[str] = [
         "# PROGRESSION & LEVEL CONTEXT",
-        f"- Current Stage: {current['label']} (`{current['id']}`, step {current_idx + 1}/{len(stages)})",
+        f"- Current Stage: {current['label']} (`{current['id']}`, level {current_idx + 1}/{len(stages)})",
     ]
     if next_stage:
         lines.append(f"- Next Target Stage: {next_stage['label']} (`{next_stage['id']}`)")

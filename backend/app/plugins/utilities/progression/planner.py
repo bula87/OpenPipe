@@ -864,7 +864,7 @@ def format_plan_roadmap_markdown(
     active = get_active_step(plan)
     if active:
         lines.append("")
-        lines.append(f"### CURRENT FOCUS — Step {active['index']}: {active['title']}")
+        lines.append(f"### CURRENT FOCUS — Step {active['index']} of {len(plan['steps'])}: {active['title']}")
         if active.get("guidance"):
             lines.append(f"- Step Goal: {active['guidance']}")
 
