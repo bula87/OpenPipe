@@ -761,6 +761,8 @@ def build_progression_context(
     explanation_language: str = "English",
     ignore_accents: bool = False,
     client_mode: str = "openai_api",
+    is_language_learning: Optional[bool] = None,
+    planner_instructions: str = "",
 ) -> Dict[str, Any]:
     """Build the llm_context.progression dict and drop-in summary_block."""
     current = stages[current_idx]
@@ -768,6 +770,12 @@ def build_progression_context(
     all_ms = list(current.get("milestones") or [])
     comp_lower = {m.lower() for m in (completed_milestones or [])}
     pending_ms = [m for m in all_ms if m.lower() not in comp_lower]
+
+    if is_language_learning is None:
+        stage_ids_upper = {str(s.get("id", "")).strip().upper() for s in stages}
+        lang_mode = bool(stage_ids_upper & {"A1", "A2"})
+    else:
+        lang_mode = bool(is_language_learning)
 
     lines: List[str] = [
         "# PROGRESSION & LEVEL CONTEXT",
@@ -785,23 +793,24 @@ def build_progression_context(
     exp_lang = (explanation_language or "English").strip() or "English"
     if current.get("behavior_instructions"):
         lines.append(f"- Stage Behavior Guide: {current['behavior_instructions']}")
-    if current_idx == 0 or str(current.get("id", "")).upper() == "A1":
-        lines.append(
-            f"- Language Support Rule (STRICT): Keep ALL explanations, grammar rules, step transitions, and feedback "
-            f"in {exp_lang}, using target-language words/phrases with clear {exp_lang} translations. "
-            f"Never revert to 100% target language across step transitions."
-        )
-    elif str(current.get("id", "")).upper() == "A2":
-        lines.append(
-            f"- Language Support Rule (A2 Balance): Use ~55% natural target language and ~45% {exp_lang} for "
-            f"clear grammar explanations, tense contrasts, and corrective feedback."
-        )
-    if ignore_accents:
-        lines.append(
-            "- Accent/Keyboard Tolerance: Ignore minor missing accents (á, é, í, ó, ú, ñ) and inverted ¿/¡ punctuation."
-        )
+    if lang_mode:
+        if current_idx == 0 or str(current.get("id", "")).upper() == "A1":
+            lines.append(
+                f"- Language Support Rule (STRICT): Keep ALL explanations, grammar rules, step transitions, and feedback "
+                f"in {exp_lang}, using target-language words/phrases with clear {exp_lang} translations. "
+                f"Never revert to 100% target language across step transitions."
+            )
+        elif str(current.get("id", "")).upper() == "A2":
+            lines.append(
+                f"- Language Support Rule (A2 Balance): Use ~55% natural target language and ~45% {exp_lang} for "
+                f"clear grammar explanations, tense contrasts, and corrective feedback."
+            )
+        if ignore_accents:
+            lines.append(
+                "- Accent/Keyboard Tolerance: Ignore minor missing target-language accents/diacritics and inverted punctuation."
+            )
 
-    roadmap_md = format_plan_roadmap_markdown(plan)
+    roadmap_md = format_plan_roadmap_markdown(plan, planner_instructions=planner_instructions)
     if roadmap_md:
         lines.append("")
         lines.append(roadmap_md)
@@ -810,7 +819,7 @@ def build_progression_context(
         lines.append("")
         lines.append("# HIGH-PRIORITY PROGRESSION / EXAM DIRECTIVE (FOLLOW STRICTLY)")
         lines.append(turn_directive)
-        if current_idx == 0 or str(current.get("id", "")).upper() == "A1":
+        if lang_mode and (current_idx == 0 or str(current.get("id", "")).upper() == "A1"):
             lines.append(
                 f"CRITICAL LANGUAGE RULE FOR THIS TURN: Write all explanations, congratulations, grammar notes, "
                 f"and instructions in clear {exp_lang} (only target-language vocabulary/examples with {exp_lang} translations)."

@@ -170,7 +170,7 @@ export const ProgressionStagesField: React.FC<{
           }}
           className="w-full rounded-lg border border-amber-500/40 bg-slate-900 px-2.5 py-1.5 text-xs text-amber-200"
         >
-          <option value="">Load domain preset (Spanish CEFR, Sales, Troubleshooting, Partner)…</option>
+          <option value="">Load domain preset (Spanish DELE, Generic Language, Physics/STEM, Text RPG, Partner, Sales, Support)…</option>
           {presets.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}

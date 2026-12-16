@@ -154,6 +154,9 @@ export const JsonSchemaForm: React.FC<JsonSchemaFormProps> = ({
                     demote_below_score: preset.demote_below_score,
                     allowed_question_types: preset.allowed_question_types,
                     ...(preset.enable_welcome_test !== undefined ? { enable_welcome_test: preset.enable_welcome_test } : {}),
+                    ...(preset.welcome_test_question_count !== undefined
+                      ? { welcome_test_question_count: preset.welcome_test_question_count }
+                      : {}),
                     ...(preset.enable_step_plan !== undefined ? { enable_step_plan: preset.enable_step_plan } : {}),
                     ...(preset.steps_per_stage !== undefined ? { steps_per_stage: preset.steps_per_stage } : {}),
                     enable_teach_and_check_phases: Boolean(preset.enable_teach_and_check_phases),
@@ -161,6 +164,15 @@ export const JsonSchemaForm: React.FC<JsonSchemaFormProps> = ({
                       ? { teaching_subphases_per_step: preset.teaching_subphases_per_step }
                       : {}),
                     ...(preset.checking_style !== undefined ? { checking_style: preset.checking_style } : {}),
+                    ...(preset.step_test_question_count !== undefined
+                      ? { step_test_question_count: preset.step_test_question_count }
+                      : {}),
+                    ...(preset.test_question_count !== undefined
+                      ? { test_question_count: preset.test_question_count }
+                      : {}),
+                    is_language_learning: Boolean(preset.is_language_learning),
+                    planner_instructions: preset.planner_instructions ?? '',
+                    exam_design_instructions: preset.exam_design_instructions ?? '',
                   });
                 }}
               />

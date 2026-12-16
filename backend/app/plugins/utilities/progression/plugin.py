@@ -230,6 +230,7 @@ class ProgressionPlugin(BasePlugin):
             enable_teach_and_check=bool(config.get("enable_teach_and_check_phases", False)),
             subphases_count=int(config.get("teaching_subphases_per_step") or 3),
             explanation_language=explanation_language,
+            planner_instructions=str(config.get("planner_instructions") or ""),
         )
         row.plan_json = plan
         await db.commit()
@@ -268,6 +269,10 @@ class ProgressionPlugin(BasePlugin):
         checking_style = str(config.get("checking_style") or "interactive_exercises")
         allow_direct_skip = bool(config.get("allow_direct_step_skip", True))
         allow_test_skip = bool(config.get("allow_test_step_skip", True))
+        planner_instructions = str(config.get("planner_instructions") or "")
+        exam_design_instructions = str(config.get("exam_design_instructions") or "")
+        raw_lang_flag = config.get("is_language_learning")
+        is_lang_mode: Optional[bool] = None if raw_lang_flag is None else bool(raw_lang_flag)
 
         user_settings_ctx = read_llm_context(msg).get("user_settings") or {}
         explanation_lang = (
@@ -333,6 +338,7 @@ class ProgressionPlugin(BasePlugin):
                         allowed_question_types=allowed_qtypes,
                         question_count=int(config.get("welcome_test_question_count") or 6),
                         explanation_language=explanation_lang,
+                        exam_design_instructions=exam_design_instructions,
                     )
                     row.active_test_json = generated_exam
                     turn_directive = (
@@ -701,6 +707,7 @@ class ProgressionPlugin(BasePlugin):
                                     allowed_question_types=allowed_qtypes,
                                     question_count=int(config.get("step_test_question_count") or 4),
                                     explanation_language=explanation_lang,
+                                    exam_design_instructions=exam_design_instructions,
                                 )
                                 row.active_test_json = generated_exam
                                 nav_handled = True
@@ -727,6 +734,7 @@ class ProgressionPlugin(BasePlugin):
                                     allowed_question_types=allowed_qtypes,
                                     question_count=int(config.get("step_test_question_count") or 4),
                                     explanation_language=explanation_lang,
+                                    exam_design_instructions=exam_design_instructions,
                                 )
                                 row.active_test_json = generated_exam
                                 turn_directive = (
@@ -764,6 +772,7 @@ class ProgressionPlugin(BasePlugin):
                                     allowed_question_types=allowed_qtypes,
                                     question_count=int(config.get("step_test_question_count") or 4),
                                     explanation_language=explanation_lang,
+                                    exam_design_instructions=exam_design_instructions,
                                 )
                                 row.active_test_json = generated_exam
                                 turn_directive = (
@@ -808,6 +817,7 @@ class ProgressionPlugin(BasePlugin):
                             allowed_question_types=allowed_qtypes,
                             question_count=int(config.get("step_test_question_count") or 4),
                             explanation_language=explanation_lang,
+                            exam_design_instructions=exam_design_instructions,
                         )
                         row.active_test_json = generated_exam
                         nav_handled = True
@@ -835,6 +845,8 @@ class ProgressionPlugin(BasePlugin):
                             question_count=qcount,
                             weak_areas=(row.last_evaluation_json or {}).get("weak_areas") or [],
                             recent_transcript=transcript,
+                            explanation_language=explanation_lang,
+                            exam_design_instructions=exam_design_instructions,
                         )
                         delivery_mode = str(config.get("test_delivery_mode") or "single_sheet")
                         generated_exam["delivery_mode"] = delivery_mode
@@ -897,6 +909,8 @@ class ProgressionPlugin(BasePlugin):
                         question_count=qcount,
                         weak_areas=(row.last_evaluation_json or {}).get("weak_areas") or [],
                         recent_transcript=transcript,
+                        explanation_language=explanation_lang,
+                        exam_design_instructions=exam_design_instructions,
                     )
                     delivery_mode = str(config.get("test_delivery_mode") or "single_sheet")
                     generated_exam["delivery_mode"] = delivery_mode
@@ -1070,6 +1084,8 @@ class ProgressionPlugin(BasePlugin):
                 explanation_language=explanation_lang,
                 ignore_accents=ignore_accents,
                 client_mode=str(ctx.get("client_mode") or "openai_api"),
+                is_language_learning=is_lang_mode,
+                planner_instructions=planner_instructions,
             )
 
             new_ctx = merge_llm_context(msg, progression=prog_ctx)

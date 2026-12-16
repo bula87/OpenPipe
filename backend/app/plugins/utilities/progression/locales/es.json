@@ -72,6 +72,18 @@
         "evaluation_rules": {
           "title": "Reglas / rúbrica global de evaluación"
         },
+        "planner_instructions": {
+          "title": "Instrucciones de estilo del planificador y subfases (opcional)",
+          "description": "Personaliza cómo se estructuran los planes y subfases para este dominio (ej. manual de idiomas, problemas de física, escenas RPG o etapas de relación)."
+        },
+        "exam_design_instructions": {
+          "title": "Instrucciones de diseño de exámenes / pruebas (opcional)",
+          "description": "Personaliza el estilo de las evaluaciones generadas (ej. tareas DELE/CEFR, problemas STEM, acertijos narrativos o listas de verificación)."
+        },
+        "is_language_learning": {
+          "title": "Modo aprendizaje de idiomas (balance de idioma y tolerancia de acentos)",
+          "description": "Actívalo SOLO en pipelines de enseñanza de idiomas. Déjalo desactivado para física, RPG, relaciones, ventas o soporte."
+        },
         "default_advancement_mode": {
           "title": "Modo de avance de etapa por defecto",
           "enumNames": [

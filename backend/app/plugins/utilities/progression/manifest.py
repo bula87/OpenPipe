@@ -149,6 +149,28 @@ def build_progression_manifest() -> PluginManifest:
                             "ui:options": {"rows": 4},
                             "default": default_preset["evaluation_rules"],
                         },
+                        "planner_instructions": {
+                            "type": "string",
+                            "title": "Planner & Sub-Phase Style Instructions (optional)",
+                            "ui:widget": "textarea",
+                            "ui:options": {"rows": 4},
+                            "default": default_preset.get("planner_instructions", ""),
+                            "description": "Customizes how step plans and sub-phases are structured for this domain (e.g., language textbook tables, physics derivations & worked examples, RPG scenes & choices, or relationship rapport beats).",
+                        },
+                        "exam_design_instructions": {
+                            "type": "string",
+                            "title": "Exam / Check Design Instructions (optional)",
+                            "ui:widget": "textarea",
+                            "ui:options": {"rows": 3},
+                            "default": default_preset.get("exam_design_instructions", ""),
+                            "description": "Customizes the style of generated assessments or checks (e.g., DELE contextual language tasks, STEM calculation problems, in-world RPG puzzles, or support verification checklists).",
+                        },
+                        "is_language_learning": {
+                            "type": "boolean",
+                            "title": "Language Learning Mode (CEFR Native/Target Ratio & Accent Rules)",
+                            "default": False,
+                            "description": "Enable ONLY for language-tutor pipelines (applies beginner native/target explanation language guardrails and optional keyboard accent tolerance). Leave OFF for Physics, RPG, Relationships, Sales, or Support.",
+                        },
                         "default_advancement_mode": {
                             "type": "string",
                             "title": "Default Stage Gate Mode",

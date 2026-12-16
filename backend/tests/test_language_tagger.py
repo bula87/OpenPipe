@@ -308,3 +308,39 @@ def test_annotate_markdown_target_spans_tables_and_dialogues():
     assert "<es>[ola]</es>" not in annotated
     assert "<es>Cześć!</es>" not in annotated
     assert "<es>Cześć, jak się masz?</es>" not in annotated
+
+
+def test_annotate_markdown_target_spans_generic_across_language_pairs():
+    from app.plugins.utilities.language_guard.tagger import annotate_markdown_target_spans
+
+    # 1. English teacher for a Polish learner (primary=pl, target=en)
+    en_lesson = (
+        "| Angielski | Wymowa | Polski |\n"
+        "|---|---|---|\n"
+        "| **Good morning** | [gud morning] | Dzień dobry |\n\n"
+        "Powiedz **How are you?** do znajomego.\n"
+    )
+    en_ann = annotate_markdown_target_spans(en_lesson, primary_lang="pl", secondary_langs=["en"])
+    assert "| **<en>Good morning</en>** | [gud morning] | Dzień dobry |" in en_ann
+    assert "**<en>How are you?</en>**" in en_ann
+    assert "<en>Dzień dobry</en>" not in en_ann
+
+    # 2. Polish teacher for an English learner (primary=en, target=pl) — Polish column MUST be tagged!
+    pl_lesson = (
+        "| Polish | Pronunciation | English |\n"
+        "|---|---|---|\n"
+        "| **Dzień dobry** | [jen dob-ry] | Good morning |\n"
+    )
+    pl_ann = annotate_markdown_target_spans(pl_lesson, primary_lang="en", secondary_langs=["pl"])
+    assert "| **<pl>Dzień dobry</pl>** | [jen dob-ry] | Good morning |" in pl_ann
+    assert "<pl>Good morning</pl>" not in pl_ann
+
+    # 3. German teacher for a Polish learner (primary=pl, target=de)
+    de_lesson = (
+        "| Niemiecki | Przykład | Tłumaczenie |\n"
+        "|---|---|---|\n"
+        "| **Guten Morgen** | **Wie geht es dir?** | Jak się masz? |\n"
+    )
+    de_ann = annotate_markdown_target_spans(de_lesson, primary_lang="pl", secondary_langs=["de"])
+    assert "| **<de>Guten Morgen</de>** | **<de>Wie geht es dir?</de>** | Jak się masz? |" in de_ann
+    assert "<de>Jak się masz?</de>" not in de_ann

@@ -158,9 +158,9 @@ _LLM_TAGGER_PROMPT = (
     "Allowed language tags: {allowed_tags}.\n"
     "Default/primary explanation language: <{primary_lang}>.\n"
     "RULES:\n"
-    "1. Wrap EVERY word/fragment of the input text in its exact language tag (e.g. <{primary_lang}>...</{primary_lang}> or <es>...</es>).\n"
+    "1. Wrap EVERY word/fragment of the input text in its exact language tag (e.g. <{primary_lang}>...</{primary_lang}> or <{example_secondary}>...</{example_secondary}>).\n"
     "2. Preserve EVERY word, number, and meaning of the input text VERBATIM — do NOT translate, rewrite, summarize, add, or drop words.\n"
-    "3. Never nest tags (close <{primary_lang}> before opening <es>, then reopen <{primary_lang}>).\n"
+    "3. Never nest tags (close <{primary_lang}> before opening <{example_secondary}>, then reopen <{primary_lang}>).\n"
     "4. Output ONLY the tagged text with zero commentary, markdown, or code fences."
 )
 
@@ -417,7 +417,12 @@ async def tag_text_hybrid(
         return local_tagged, "empty"
 
     allowed_tags_str = ", ".join(f"<{c}>...</{c}>" for c in allowed)
-    sys_prompt = _LLM_TAGGER_PROMPT.format(allowed_tags=allowed_tags_str, primary_lang=base)
+    example_secondary = allowed[1] if len(allowed) > 1 else base
+    sys_prompt = _LLM_TAGGER_PROMPT.format(
+        allowed_tags=allowed_tags_str,
+        primary_lang=base,
+        example_secondary=example_secondary,
+    )
 
     try:
         llm_out = await call_llm_batch(
@@ -439,20 +444,30 @@ async def tag_text_hybrid(
     return local_tagged, f"local-fallback({','.join(sorted(detected))})"
 
 
-_TARGET_COL_KEYWORDS: dict[str, set[str]] = {
-    "es": {"hiszpański", "hiszpanski", "español", "espanol", "spanish", "zwrot", "zwroty", "przykład", "przyklad", "zdanie", "forma", "wyrażenie", "wyrazenie", "słowo", "slowo", "czasownik", "example", "phrase", "word", "expression", "dialogue", "dialog"},
-    "en": {"angielski", "english", "inglés", "ingles", "example", "phrase", "word"},
-    "de": {"niemiecki", "deutsch", "german", "alemán", "aleman"},
-    "fr": {"francuski", "français", "francais", "french", "francés", "frances"},
-    "it": {"włoski", "wloski", "italiano", "italian"},
-    "pt": {"portugalski", "português", "portugues", "portuguese"},
+_LANG_COL_NAMES: dict[str, set[str]] = {
+    "es": {"hiszpański", "hiszpanski", "español", "espanol", "spanish", "spanisch", "espagnol"},
+    "en": {"angielski", "english", "inglés", "ingles", "englisch", "anglais"},
+    "pl": {"polski", "polsku", "polish", "polaco", "polnisch", "polonais"},
+    "de": {"niemiecki", "deutsch", "german", "alemán", "aleman", "allemand"},
+    "fr": {"francuski", "français", "francais", "french", "francés", "frances", "französisch"},
+    "it": {"włoski", "wloski", "italiano", "italian", "italienisch", "italien"},
+    "pt": {"portugalski", "português", "portugues", "portuguese", "portugiesisch", "portugais"},
+    "ru": {"rosyjski", "russian", "ruso", "russisch", "русский"},
+    "ja": {"japoński", "japonski", "japanese", "japonés", "japanisch"},
+    "ko": {"koreański", "koreanski", "korean", "coreano", "koreanisch"},
+    "zh": {"chiński", "chinski", "chinese", "chino", "chinesisch"},
+}
+_GENERIC_TARGET_COL_KEYWORDS = {
+    "zwrot", "zwroty", "przykład", "przyklad", "zdanie", "forma", "wyrażenie", "wyrazenie",
+    "słowo", "slowo", "czasownik", "example", "phrase", "word", "expression", "dialogue", "dialog",
+    "ejemplo", "frase", "palabra", "beispiel", "satz", "wort", "exemple",
 }
 _SKIP_COL_KEYWORDS = {
-    "wymowa", "pronunciation", "pronunciación", "pronunciacion",
-    "polski", "polish", "polaco",
-    "tłumaczenie", "tlumaczenie", "translation", "traducción", "traduccion",
-    "znaczenie", "meaning", "significado",
-    "uwaga", "uwagi", "note", "notes", "nota", "kiedy", "when", "użycie", "uzycie", "litera", "letter", "zaimek", "osoba", "person",
+    "wymowa", "pronunciation", "pronunciación", "pronunciacion", "aussprache", "prononciation",
+    "tłumaczenie", "tlumaczenie", "translation", "traducción", "traduccion", "übersetzung", "traduction",
+    "znaczenie", "meaning", "significado", "bedeutung", "sens",
+    "uwaga", "uwagi", "note", "notes", "nota", "kiedy", "when", "użycie", "uzycie",
+    "litera", "letter", "zaimek", "osoba", "person", "tip", "hint",
 }
 _BRACKET_PHONETIC_RE = re.compile(r"^\s*\[[^\]]+\]\s*$")
 _HAS_LETTERS_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿĄĆĘŁŃÓŚŹŻąćęłńóśźżА-Яа-яЁё]")
@@ -464,17 +479,18 @@ def _classify_table_column(header: str, target_langs: Sequence[str], primary_lan
     if not low:
         return None
     words = set(_WORD_RE.findall(low))
-    # Explicit primary-language or pronunciation/translation/note columns must never be tagged as target language
-    if primary_lang == "pl" and ("polski" in words or "polsku" in words):
-        return "skip"
-    if primary_lang == "en" and "english" in words:
+    # Explicit primary-language column is always skipped (dynamic for any primary language!)
+    if words & _LANG_COL_NAMES.get(primary_lang, set()):
         return "skip"
     if words & _SKIP_COL_KEYWORDS:
         return "skip"
+    # Match an explicit target-language name column first (e.g., "English", "Deutsch", "Polski", "Hiszpański")
     for lang in target_langs:
-        kws = _TARGET_COL_KEYWORDS.get(lang, set())
-        if words & kws:
+        if words & _LANG_COL_NAMES.get(lang, set()):
             return lang
+    # Generic example/phrase/word column maps to the first configured target language
+    if target_langs and (words & _GENERIC_TARGET_COL_KEYWORDS):
+        return target_langs[0]
     return None
 
 

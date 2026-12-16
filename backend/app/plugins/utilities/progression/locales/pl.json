@@ -72,6 +72,18 @@
         "evaluation_rules": {
           "title": "Globalne zasady / kryteria oceny"
         },
+        "planner_instructions": {
+          "title": "Styl planera i podfaz (opcjonalnie)",
+          "description": "Określa sposób tworzenia planu kroków i podfaz dla tej dziedziny (np. podręcznik językowy, zadania z fizyki, sceny RPG lub etapy relacji)."
+        },
+        "exam_design_instructions": {
+          "title": "Styl egzaminów / sprawdzianów (opcjonalnie)",
+          "description": "Określa charakter generowanych testów i sprawdzeń (np. zadania DELE/CEFR, obliczenia STEM, zagadki fabularne lub lista weryfikacyjna)."
+        },
+        "is_language_learning": {
+          "title": "Tryb nauki języka (proporcje języka wyjaśnień i tolerancja akcentów)",
+          "description": "Włącz TYLKO w pipeline'ach do nauki języków. Wyłącz dla fizyki, gier tekstowych, relacji, sprzedaży czy wsparcia."
+        },
         "default_advancement_mode": {
           "title": "Domyślny tryb przejścia do kolejnego etapu",
           "enumNames": [

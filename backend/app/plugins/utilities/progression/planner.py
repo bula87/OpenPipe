@@ -23,8 +23,25 @@ _STAGE_PREFIX_RE = re.compile(
 )
 
 
-def _clean_step_title(raw_title: str, fallback: str) -> str:
-    cleaned = _STAGE_PREFIX_RE.sub("", str(raw_title or "").strip()).strip()
+def _clean_step_title(
+    raw_title: str,
+    fallback: str,
+    *,
+    stage_ids: Optional[List[str]] = None,
+) -> str:
+    text = str(raw_title or "").strip()
+    cleaned = _STAGE_PREFIX_RE.sub("", text).strip()
+    if stage_ids:
+        for sid in stage_ids:
+            s = str(sid or "").strip()
+            if not s:
+                continue
+            cleaned = re.sub(
+                rf"^{re.escape(s)}(?:\s*[—–-]\s*[^:]{{1,48}})?\s*:\s*",
+                "",
+                cleaned,
+                flags=re.IGNORECASE,
+            ).strip()
     return cleaned or fallback
 
 # Navigation regex patterns
@@ -494,29 +511,29 @@ def _build_default_subphases(title: str, subphases_count: int) -> List[Dict[str,
     cnt = max(1, min(5, int(subphases_count or 3)))
     templates = [
         (
-            "Core Vocabulary, Pronunciation & Grammar Foundation",
-            f"Present a structured vocabulary table (with articles/gender, pronunciation tips, and translations) plus the core grammar rules and full conjugation/agreement table for '{title}'.",
-            f"Include a Markdown vocabulary table (6–10 high-frequency items), full grammar/conjugation table, and 3–4 illustrative example sentences for '{title}'.",
+            "Core Concepts & Foundations",
+            f"Present the core concepts, terminology, rules, or principles of '{title}' clearly and systematically.",
+            f"Include structured key concepts, rules/tables where appropriate, and 2–4 concrete examples illustrating '{title}'.",
         ),
         (
-            "Grammar in Action & Authentic Mini-Dialogue",
-            f"Show '{title}' inside a realistic 4–6 line everyday dialogue or short text with translations, explain how the target patterns work in context, and add a brief cultural/pragmatic note.",
-            f"Provide a natural 4–6 line situational dialogue illustrating '{title}' with line-by-line translations and highlighted target phrases.",
+            "Applied Examples & Context",
+            f"Demonstrate '{title}' in realistic real-world context with worked examples or a short situational scenario and explain why each step works.",
+            f"Provide a realistic worked example, case study, or short scenario demonstrating '{title}' in action.",
         ),
         (
-            "Common Traps, Contrasts & Guided Warm-Up",
-            f"Contrast tricky pairs and highlight 2–3 frequent learner mistakes/false friends in '{title}', recap the unit cheat-sheet, and give 2–3 gentle guided warm-up sentences before interactive exercises.",
-            f"Show 2–3 'Common mistake vs Correct form' pairs plus 2–3 short guided warm-up prompts for '{title}'.",
+            "Common Pitfalls, Contrasts & Guided Warm-Up",
+            f"Highlight 2–3 frequent mistakes or subtle contrasts in '{title}', summarize the key takeaways, and offer 1–3 low-pressure warm-up prompts before interactive checks.",
+            f"Show 2–3 'Common mistake vs Correct approach' contrasts plus 1–3 brief warm-up prompts for '{title}'.",
         ),
         (
             "Extended Variations & Nuances",
-            f"Explore useful exceptions, register shifts, and regional variations related to '{title}'.",
-            f"Show 3–4 contrasting examples highlighting register or structural variations of '{title}'.",
+            f"Explore useful edge cases, variations, and deeper applications of '{title}'.",
+            f"Show 2–4 contrasting examples highlighting variations of '{title}'.",
         ),
         (
             "Unit Synthesis Before Practice",
-            f"Recap all target achievements for '{title}' in a compact cheat-sheet and invite any last questions before interactive exercises.",
-            f"Summarize the key patterns and vocabulary of '{title}' in a quick reference table.",
+            f"Recap all target achievements for '{title}' concisely and invite any last questions before moving on.",
+            f"Summarize the key takeaways of '{title}' in a compact reference.",
         ),
     ]
     out: List[Dict[str, Any]] = []
@@ -635,8 +652,9 @@ async def generate_stage_plan(
     enable_teach_and_check: bool = False,
     subphases_count: int = 3,
     explanation_language: str = "English",
+    planner_instructions: str = "",
 ) -> Dict[str, Any]:
-    """Generate a tailored K-step progression plan (with teaching sub-phases & achievements)."""
+    """Generate a tailored K-step progression plan (with optional teaching sub-phases & achievements)."""
     fallback = build_deterministic_fallback_plan(
         current_stage=current_stage,
         next_stage=next_stage,
@@ -656,49 +674,56 @@ async def generate_stage_plan(
         f""",
       "sub_phases": [
         {{
-          "title": "Lesson part title (generate {sp_cnt} progressive textbook-grade teaching parts: e.g. Part 1 Core Vocabulary, Pronunciation & Grammar Table; Part 2 Authentic Mini-Dialogue & Context; Part 3 Common Traps, Contrasts & Guided Warm-Up)",
-          "teaching_points": "Specific grammar rules, conjugation/agreement patterns, lexical sets, and pragmatic nuances to teach thoroughly in this part",
-          "examples_hint": "Exact textbook elements to include (e.g., 8-word vocabulary table with articles/gender, full conjugation table, 4-6 line situational dialogue, or mistake-vs-correct contrast)"
+          "title": "Part title (generate {sp_cnt} progressive teaching/coaching parts matching the Domain Style Instructions)",
+          "teaching_points": "Specific concepts, skills, beats, or elements to present and explore in this part",
+          "examples_hint": "Concrete domain-appropriate examples, worked problems, scenarios, or prompts to include"
         }}
       ]"""
         if enable_teach_and_check
         else ""
     )
 
+    domain_style_block = (
+        f"\nDOMAIN STYLE & STRUCTURE INSTRUCTIONS (FOLLOW STRICTLY):\n{planner_instructions.strip()}\n"
+        if (planner_instructions or "").strip()
+        else ""
+    )
+
     sys_prompt = f"""\
-You are an expert curriculum and progression planner modeled on accredited university/institute courses (e.g., Instituto Cervantes PCIC, DELE, Aula Internacional Plus).
-Create a thorough, textbook-grade, ordered {count}-step syllabus for mastering the CURRENT STAGE ({current_stage['id']} — {current_stage['label']}) so the learner is genuinely ready to advance to {to_id}.
-For every step, define 2–3 concrete `achievements` with specific target vocabulary, verb paradigms, grammar structures, or communicative skills to master.
+You are an expert curriculum and progression planner.
+Create a concrete, thorough, ordered {count}-step progression plan for completing the CURRENT STAGE ({current_stage['id']} — {current_stage['label']}) so the user is genuinely ready to advance to {to_id}.
+For every step, define 2–3 concrete `achievements` (specific concepts, vocabulary/formulas, skills, clues, or milestones to unlock).
 Return STRICT JSON ONLY (no markdown fences):
 {{
-  "overview": "1-sentence summary of this {current_stage['id']} syllabus",
+  "overview": "1-sentence summary of this {current_stage['id']} progression plan",
   "steps": [
     {{
-      "title": "Clean thematic & grammatical unit title (NO stage prefix!)",
-      "guidance": "What the instructor should teach, contrast, and practice in this unit (1-2 specific sentences)",
-      "criteria": "Concrete communicative & grammatical performance required to complete this unit (1 sentence)",
+      "title": "Clean thematic step title (NO stage ID or label prefix!)",
+      "guidance": "What the assistant should teach, coach, or run in this step (1-2 specific sentences)",
+      "criteria": "Concrete evidence required from the user to complete this step (1 sentence)",
       "achievements": [
         {{
-          "title": "Specific badge name (e.g. 'Greetings, Introductions & Pronunciation' or 'Regular -ar/-er/-ir Conjugation')",
-          "category": "vocabulary" | "grammar" | "skill" | "milestone",
-          "target_items": ["concrete word/verb/pattern 1", "concrete word/verb/pattern 2", "..."]
+          "title": "Specific achievement badge name",
+          "category": "knowledge" | "skill" | "practice" | "milestone",
+          "target_items": ["concrete item/concept/skill 1", "concrete item/concept/skill 2", "..."]
         }}
       ]{subphase_schema_hint}
     }}
   ]
 }}
 Rules:
-- Generate EXACTLY {count} progressive units ordered from foundational to integrated synthesis, covering ALL provided stage milestones thoroughly (do not skip milestones or collapse distinct grammar units together).
-- CRITICAL LABELING RULE: Every step belongs to the CURRENT STAGE ({current_stage['id']}) syllabus. NEVER prefix step titles with stage IDs or labels (do NOT write '{current_stage['id']}:', '{to_id}:', or '{to_label}:' in any step title!).
-- Make target_items rich and concrete (6–10 specific target-language words, endings, connectors, or patterns per achievement), not vague placeholders.
-- Address any diagnosed weak areas early in the sequence.
+- Generate EXACTLY {count} progressive steps ordered from foundational to integrated synthesis, covering ALL provided stage milestones thoroughly (do not skip milestones or collapse distinct milestones together).
+- CRITICAL LABELING RULE: Every step belongs to the CURRENT STAGE ({current_stage['id']}). NEVER prefix step titles with stage IDs or labels (do NOT write '{current_stage['id']}:', '{to_id}:', or '{to_label}:' in any step title!).
+- Make target_items rich and concrete for this exact domain — never vague placeholders.
+- Address any diagnosed weak areas early in the sequence.{domain_style_block}
 """
     user_payload = (
-        f"CURRENT STAGE TO MASTER: {current_stage['label']} ({current_stage['id']})\n"
-        f"NEXT TARGET STAGE (AFTER COMPLETING THIS SYLLABUS): {to_label} ({to_id})\n"
-        f"LEARNER MAIN EXPLANATION LANGUAGE: {explanation_language} (Write overview, step titles, guidance, sub-phase titles, and achievement titles strictly in {explanation_language}; keep target-language vocabulary/patterns in the target language.)\n"
+        f"CURRENT STAGE TO COMPLETE: {current_stage['label']} ({current_stage['id']})\n"
+        f"NEXT TARGET STAGE (AFTER COMPLETING THIS PLAN): {to_label} ({to_id})\n"
+        f"MAIN EXPLANATION / UI LANGUAGE: {explanation_language} (Write overview, step titles, guidance, sub-phase titles, and achievement titles in {explanation_language}; keep domain/target-language terms in their natural form.)\n"
         f"STAGE CRITERIA: {current_stage.get('criteria', '')}\n"
-        f"OFFICIAL STAGE MILESTONES TO COVER: {json.dumps(current_stage.get('milestones') or [], ensure_ascii=False)}\n"
+        f"STAGE BEHAVIOR GUIDE: {current_stage.get('behavior_instructions', '')}\n"
+        f"STAGE MILESTONES TO COVER: {json.dumps(current_stage.get('milestones') or [], ensure_ascii=False)}\n"
         f"GLOBAL RULES: {evaluation_rules}\n"
         f"DIAGNOSED WEAK AREAS TO PRIORITIZE: {', '.join(weak_areas or []) or 'None yet'}"
     )
@@ -723,7 +748,11 @@ Rules:
             for idx, item in enumerate(raw_steps[:count]):
                 if not isinstance(item, dict):
                     continue
-                title = _clean_step_title(item.get("title"), f"Step {idx + 1}")
+                title = _clean_step_title(
+                    item.get("title"),
+                    f"Step {idx + 1}",
+                    stage_ids=[current_stage.get("id", ""), to_id],
+                )
 
                 # Parse achievements
                 raw_achs = item.get("achievements") if isinstance(item.get("achievements"), list) else []
@@ -800,7 +829,11 @@ Rules:
     return fallback
 
 
-def format_plan_roadmap_markdown(plan: Optional[Dict[str, Any]]) -> str:
+def format_plan_roadmap_markdown(
+    plan: Optional[Dict[str, Any]],
+    *,
+    planner_instructions: str = "",
+) -> str:
     """Format the step-by-step plan, active teaching sub-phase/checking mode, and target achievements."""
     if not isinstance(plan, dict) or not plan.get("steps"):
         return ""
@@ -856,12 +889,17 @@ def format_plan_roadmap_markdown(plan: Optional[Dict[str, Any]]) -> str:
                     lines.append(f"- Material to Present & Explain Now: {sp.get('teaching_points', '')}")
                     if sp.get("examples_hint"):
                         lines.append(f"- Examples Guidance: {sp['examples_hint']}")
+                    style_note = (
+                        f" Follow this Domain Style Guide: {planner_instructions.strip()}"
+                        if (planner_instructions or "").strip()
+                        else ""
+                    )
                     lines.append(
-                        f"- Teaching Rule (TEXTBOOK QUALITY, SINGLE-PART FOCUS): Teach ONLY Lesson Part {sp['index']} of {len(subs)} thoroughly "
-                        "like a real accredited course textbook (Instituto Cervantes / Aula Internacional Plus). "
-                        "Do NOT cram all 3 lesson parts into one reply! Deliver this single part completely and cleanly (using the tables, examples, "
-                        "or mini-dialogue specific to this part), then invite the learner to ask questions or say when they are ready for the next part. "
-                        "Always finish every table and sentence completely. Do NOT launch a formal graded quiz while in TEACHING mode."
+                        f"- Teaching Rule (SINGLE-PART FOCUS): Present ONLY Part {sp['index']} of {len(subs)} thoroughly "
+                        f"using the material and examples guidance above.{style_note} "
+                        "Do NOT cram later parts into this single reply! Finish every table, equation, or sentence completely, "
+                        "then invite the user to ask questions or say when they are ready for the next part. "
+                        "Do NOT launch a formal graded quiz while in TEACHING mode."
                     )
             else:
                 lines.append("")

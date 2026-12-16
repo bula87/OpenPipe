@@ -961,9 +961,13 @@ def test_two_stage_teaching_subphases_checking_exercises_and_achievements(client
 def test_cefr_spanish_curriculum_depth_and_stage_prefix_sanitizer():
     from app.plugins.utilities.progression import planner as prog_planner
 
-    cefr = DOMAIN_PRESETS["cefr_language"]
-    assert cefr["steps_per_stage"] == 10
-    by_id = {s["id"]: s for s in cefr["stages"]}
+    # 1. Dedicated Spanish Mastery preset preserves full PCIC/DELE depth & instructions
+    spanish = DOMAIN_PRESETS["cefr_spanish"]
+    assert spanish["steps_per_stage"] == 10
+    assert spanish["is_language_learning"] is True
+    assert "Instituto Cervantes" in spanish["planner_instructions"]
+    assert "DELE" in spanish["exam_design_instructions"]
+    by_id = {s["id"]: s for s in spanish["stages"]}
     assert list(by_id.keys()) == ["A1", "A2", "B1", "B2", "C1", "C2"]
     for lvl in ("A1", "A2", "B1", "B2"):
         assert len(by_id[lvl]["milestones"]) >= 10
@@ -971,7 +975,46 @@ def test_cefr_spanish_curriculum_depth_and_stage_prefix_sanitizer():
     assert len(by_id["C1"]["milestones"]) >= 8
     assert len(by_id["C2"]["milestones"]) >= 6
 
-    # Deterministic 10-step A1 plan maps cleanly across all 10 PCIC/DELE A1 units
+    # 2. Generic CEFR preset has zero Spanish-specific terminology (works for English, German, French, etc.)
+    generic_lang = DOMAIN_PRESETS["cefr_language"]
+    assert generic_lang["is_language_learning"] is True
+    serialized_generic = json.dumps(generic_lang, ensure_ascii=False).lower()
+    assert "ser vs estar" not in serialized_generic
+    assert "cervantes" not in serialized_generic
+    assert "dele" not in serialized_generic
+
+    # 3. Non-language presets (Physics/STEM, Text RPG, Relationship) stay completely free of language-tutor rules
+    for preset_id in ("stem_course", "text_rpg", "virtual_partner"):
+        preset = DOMAIN_PRESETS[preset_id]
+        assert preset["is_language_learning"] is False
+        assert preset["planner_instructions"]
+        ctx = prog_eval.build_progression_context(
+            stages=preset["stages"],
+            current_idx=0,
+            readiness_score=10,
+            completed_milestones=[],
+            phase="active",
+            turns_in_stage=1,
+            is_language_learning=preset["is_language_learning"],
+            planner_instructions=preset["planner_instructions"],
+        )
+        assert "target-language words/phrases" not in ctx["summary_block"]
+        assert "Instituto Cervantes" not in ctx["summary_block"]
+
+    # 4. Backward compatibility: legacy saved CEFR pipelines without is_language_learning still infer True
+    legacy_cefr_ctx = prog_eval.build_progression_context(
+        stages=spanish["stages"],
+        current_idx=0,
+        readiness_score=0,
+        completed_milestones=[],
+        phase="active",
+        turns_in_stage=0,
+        explanation_language="Polish",
+        is_language_learning=None,
+    )
+    assert "Language Support Rule (STRICT)" in legacy_cefr_ctx["summary_block"]
+
+    # 5. Deterministic 10-step A1 plan maps cleanly across all 10 PCIC/DELE A1 units
     plan = prog_planner.build_deterministic_fallback_plan(
         current_stage=by_id["A1"],
         next_stage=by_id["A2"],
@@ -982,8 +1025,9 @@ def test_cefr_spanish_curriculum_depth_and_stage_prefix_sanitizer():
     assert len(plan["steps"]) == 10
     assert all(len(st["sub_phases"]) == 3 for st in plan["steps"])
 
-    # Defensive step title cleaner strips erroneous stage prefixes like "A2 — Elementarny:"
+    # 6. Defensive step title cleaner strips CEFR and arbitrary custom stage prefixes
     assert prog_planner._clean_step_title("A2 — Elementarny: Czasowniki regularne", "Step 2") == "Czasowniki regularne"
     assert prog_planner._clean_step_title("A1: Powitania", "Step 1") == "Powitania"
+    assert prog_planner._clean_step_title("prologue: The Mysterious Letter", "Step 1", stage_ids=["prologue"]) == "The Mysterious Letter"
     assert prog_planner._clean_step_title("Ser vs estar vs hay", "Step 6") == "Ser vs estar vs hay"
 
