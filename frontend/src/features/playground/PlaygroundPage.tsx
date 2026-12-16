@@ -16,6 +16,7 @@ import {
   Square,
   Trash2,
   TrendingUp,
+  Volume1,
   Volume2,
   VolumeX,
   X,
@@ -47,25 +48,29 @@ import {
 
 export { parseOpenAISseLine };
 
-type AutoPlayMode = 'voice' | 'always' | 'off';
+type AudioResponseMode = 'manual' | 'no_autoplay' | 'autoplay';
 const AUTOPLAY_SESSION_STORAGE_KEY = 'openpipe_audio_autoplay_by_session';
 
-function loadSessionAutoPlayMode(sessionId: string | null): AutoPlayMode {
-  if (!sessionId) return 'off';
+function loadSessionAutoPlayMode(sessionId: string | null): AudioResponseMode {
+  if (!sessionId) return 'manual';
   try {
     const raw = localStorage.getItem(AUTOPLAY_SESSION_STORAGE_KEY);
     if (raw) {
       const map = JSON.parse(raw);
       const v = map && typeof map === 'object' ? map[sessionId] : undefined;
-      if (v === 'voice' || v === 'always' || v === 'off') return v;
+      if (v === 'manual' || v === 'no_autoplay' || v === 'autoplay') return v;
+      // Migrate legacy saved modes cleanly
+      if (v === 'off') return 'manual';
+      if (v === 'voice') return 'no_autoplay';
+      if (v === 'always') return 'autoplay';
     }
   } catch {
     // ignore storage errors
   }
-  return 'off';
+  return 'manual';
 }
 
-function saveSessionAutoPlayMode(sessionId: string, mode: AutoPlayMode): void {
+function saveSessionAutoPlayMode(sessionId: string, mode: AudioResponseMode): void {
   try {
     const raw = localStorage.getItem(AUTOPLAY_SESSION_STORAGE_KEY);
     const map = raw ? JSON.parse(raw) : {};
@@ -97,7 +102,7 @@ export const PlaygroundPage: React.FC = () => {
   const [serverGeneratingContent, setServerGeneratingContent] = useState('');
   const [sendingLabel, setSendingLabel] = useState('Thinking…');
   const [liveStage, setLiveStage] = useState<string | null>(null);
-  const [autoPlayMode, setAutoPlayMode] = useState<AutoPlayMode>(() =>
+  const [autoPlayMode, setAutoPlayMode] = useState<AudioResponseMode>(() =>
     loadSessionAutoPlayMode(params.get('session') || null),
   );
   const [revealedTsKey, setRevealedTsKey] = useState<string | null>(null);
@@ -152,14 +157,11 @@ export const PlaygroundPage: React.FC = () => {
     setAutoPlayMode(loadSessionAutoPlayMode(activeSessionId));
   }, [activeSessionId]);
 
-  const cycleAutoPlayMode = () => {
-    setAutoPlayMode((prev) => {
-      const next: AutoPlayMode = prev === 'off' ? 'voice' : prev === 'voice' ? 'always' : 'off';
-      if (activeSessionId) {
-        saveSessionAutoPlayMode(activeSessionId, next);
-      }
-      return next;
-    });
+  const selectAudioMode = (next: AudioResponseMode) => {
+    setAutoPlayMode(next);
+    if (activeSessionId) {
+      saveSessionAutoPlayMode(activeSessionId, next);
+    }
   };
 
   const revealMessageTimestamp = useCallback((key: string) => {
@@ -564,10 +566,9 @@ export const PlaygroundPage: React.FC = () => {
       audio: inputAudio ? { data: inputAudio.data, format: inputAudio.format } : null,
     };
     const visibleHistory: ChatMsg[] = [...messages, userMsgObj];
-    const shouldAutoPlayReply =
-      autoPlayMode === 'always' || (autoPlayMode === 'voice' && Boolean(inputAudio));
+    const shouldAutoPlayReply = autoPlayMode === 'autoplay';
     const requestedModalities =
-      inputAudio || autoPlayMode === 'always' ? ['text', 'audio'] : ['text'];
+      autoPlayMode === 'manual' ? ['text'] : ['text', 'audio'];
     const latestContent: any = inputAudio
       ? [
           ...(userText.trim() ? [{ type: 'text', text: userText.trim() }] : []),
@@ -1096,38 +1097,66 @@ export const PlaygroundPage: React.FC = () => {
             )}
 
             {activeSession && activeModelHasTts && (
-              <button
-                type="button"
-                onClick={cycleAutoPlayMode}
-                title={
-                  autoPlayMode === 'voice'
-                    ? t('chat.autoPlayVoiceHint')
-                    : autoPlayMode === 'always'
-                    ? t('chat.autoPlayAlwaysHint')
-                    : t('chat.autoPlayOffHint')
-                }
+              <div
+                role="radiogroup"
                 aria-label={t('chat.autoPlayToggle')}
-                className={`px-2.5 py-2 rounded-full border text-[11px] font-semibold flex items-center gap-1.5 shadow-card shrink-0 transition-colors ${
-                  autoPlayMode === 'off'
-                    ? 'border-[#EAE4DA] bg-white text-[#8E8980] hover:border-[#D5CEC2]'
-                    : autoPlayMode === 'always'
-                    ? 'border-[#21201E] bg-[#21201E] text-white'
-                    : 'border-[#F7945E]/60 bg-[#FFF4ED] text-[#C85F28] hover:border-[#F7945E]'
-                }`}
+                className="relative grid grid-cols-3 items-center p-0.5 rounded-full border border-[#EAE4DA] bg-[#F4EFE7] shadow-card shrink-0"
               >
-                {autoPlayMode === 'off' ? (
-                  <VolumeX className="w-3.5 h-3.5" />
-                ) : (
-                  <Volume2 className="w-3.5 h-3.5" />
-                )}
-                <span className="hidden sm:inline">
-                  {autoPlayMode === 'voice'
-                    ? t('chat.autoPlayVoice')
-                    : autoPlayMode === 'always'
-                    ? t('chat.autoPlayAlways')
-                    : t('chat.autoPlayOff')}
-                </span>
-              </button>
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc((100%-4px)/3)] rounded-full transition-all duration-200 ease-out ${
+                    autoPlayMode === 'manual'
+                      ? 'translate-x-0 bg-white shadow-sm'
+                      : autoPlayMode === 'no_autoplay'
+                      ? 'translate-x-full bg-[#FFF4ED] ring-1 ring-[#F7945E]/50 shadow-sm'
+                      : 'translate-x-[200%] bg-[#21201E] shadow-sm'
+                  }`}
+                />
+                {(
+                  [
+                    {
+                      id: 'manual' as const,
+                      label: t('chat.audioModeManual'),
+                      hint: t('chat.audioModeManualHint'),
+                      icon: <VolumeX className="w-3.5 h-3.5 shrink-0" />,
+                      activeCls: 'text-[#21201E]',
+                    },
+                    {
+                      id: 'no_autoplay' as const,
+                      label: t('chat.audioModeNoAutoplay'),
+                      hint: t('chat.audioModeNoAutoplayHint'),
+                      icon: <Volume1 className="w-3.5 h-3.5 shrink-0" />,
+                      activeCls: 'text-[#C85F28]',
+                    },
+                    {
+                      id: 'autoplay' as const,
+                      label: t('chat.audioModeAutoplay'),
+                      hint: t('chat.audioModeAutoplayHint'),
+                      icon: <Volume2 className="w-3.5 h-3.5 shrink-0" />,
+                      activeCls: 'text-white',
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const active = autoPlayMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      aria-label={opt.hint}
+                      title={opt.hint}
+                      onClick={() => selectAudioMode(opt.id)}
+                      className={`relative z-10 px-2 sm:px-2.5 py-1.5 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors whitespace-nowrap ${
+                        active ? opt.activeCls : 'text-[#8E8980] hover:text-[#5C5852]'
+                      }`}
+                    >
+                      {opt.icon}
+                      <span className="hidden md:inline">{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             )}
 
             {activeSession && (

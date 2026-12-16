@@ -454,24 +454,29 @@ class OpenAITTSPlugin(BasePlugin):
 
         ctx = dict(message.context or {})
 
-        # Evaluate conditional trigger (always forced ON for /v1/audio/speech)
+        # Evaluate conditional trigger (always forced ON for /v1/audio/speech and on-demand /speak)
         trigger = str(config.get("tts_trigger") or "always").strip().lower()
         force_tts = bool(ctx.get("force_tts"))
         had_audio_in = bool(ctx.get("had_input_audio"))
         req_modalities = [str(m).lower() for m in (ctx.get("requested_modalities") or [])]
+        explicit_text_only = bool(req_modalities) and ("audio" not in req_modalities)
+        explicit_audio_requested = "audio" in req_modalities
 
-        should_run = (
-            force_tts
-            or trigger == "always"
-            or (trigger == "when_audio_input" and had_audio_in)
-            or (trigger == "when_audio_requested" and "audio" in req_modalities)
+        should_run = force_tts or (
+            not explicit_text_only
+            and (
+                explicit_audio_requested
+                or trigger == "always"
+                or (trigger == "when_audio_input" and had_audio_in)
+            )
         )
 
         # Non-blocking stream-through mode: forward every LLM token immediately to egress,
         # then synthesize audio right after the final text token arrives.
         if message.stream_type == StreamType.GENERATOR:
             if not should_run:
-                ctx["trace_summary"] = f"skipped TTS (stream passthrough, trigger={trigger})"
+                skip_reason = "manual/text-only modality" if explicit_text_only else f"trigger={trigger}"
+                ctx["trace_summary"] = f"skipped TTS (stream passthrough, {skip_reason})"
                 return PipelineMessage(
                     session_id=message.session_id,
                     source_node_id=config.get("node_id", "universal_tts"),
@@ -569,7 +574,8 @@ class OpenAITTSPlugin(BasePlugin):
                 data=original_text,
                 context=ctx,
             )
-            out.context["trace_summary"] = f"skipped TTS (trigger={trigger})"
+            skip_reason = "manual/text-only modality" if explicit_text_only else f"trigger={trigger}"
+            out.context["trace_summary"] = f"skipped TTS ({skip_reason})"
             return out
 
         caller_audio = ctx.get("audio_params") if isinstance(ctx.get("audio_params"), dict) else {}

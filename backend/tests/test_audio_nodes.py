@@ -528,7 +528,35 @@ def test_stream_through_tts_web_events_user_audio_transcript_and_on_demand_speak
     assert sp2.json()["cached"] is True
     assert tts_calls == 2  # served from cache
 
-    # 4. External /v1/chat/completions MUST NOT leak openpipe_event frames
+    # 4. Manual audio mode (modalities=["text"]) skips TTS even on a voice-input turn!
+    r_manual_voice = client.post(
+        "/api/v1/chat-sessions/completions",
+        headers={"X-Session-Id": sess["id"]},
+        json={
+            "model": "stream-tutor",
+            "stream": True,
+            "modalities": ["text"],
+            "messages": [{"role": "user", "content": [{"type": "input_audio", "input_audio": {"data": wav_b64, "format": "wav"}}]}],
+        },
+    )
+    assert r_manual_voice.status_code == 200
+    assert tts_calls == 2  # skipped TTS in manual mode even though user sent voice!
+
+    # 5. Audio mode (modalities=["text", "audio"]) triggers TTS even on a plain text turn!
+    r_audio_text = client.post(
+        "/api/v1/chat-sessions/completions",
+        headers={"X-Session-Id": sess["id"]},
+        json={
+            "model": "stream-tutor",
+            "stream": True,
+            "modalities": ["text", "audio"],
+            "messages": [{"role": "user", "content": "Buenos días!"}],
+        },
+    )
+    assert r_audio_text.status_code == 200
+    assert tts_calls == 3  # TTS triggered on text turn because audio modality was requested
+
+    # 6. External /v1/chat/completions MUST NOT leak openpipe_event frames
     r_ext = client.post(
         "/v1/chat/completions",
         json={

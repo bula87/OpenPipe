@@ -210,10 +210,12 @@ class LanguageGuardPlugin(BasePlugin):
     def _should_tag_for_context(config: dict, ctx: dict) -> bool:
         if not bool(config.get("tag_only_when_audio", True)):
             return True
-        if bool(ctx.get("force_tts")) or bool(ctx.get("had_input_audio")):
+        if bool(ctx.get("force_tts")):
             return True
         req_mods = [str(m).lower() for m in (ctx.get("requested_modalities") or [])]
-        return "audio" in req_mods
+        if req_mods and "audio" not in req_mods:
+            return False
+        return bool(ctx.get("had_input_audio")) or ("audio" in req_mods)
 
     async def execute_node(
         self,
