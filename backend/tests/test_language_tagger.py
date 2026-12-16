@@ -344,3 +344,26 @@ def test_annotate_markdown_target_spans_generic_across_language_pairs():
     de_ann = annotate_markdown_target_spans(de_lesson, primary_lang="pl", secondary_langs=["de"])
     assert "| **<de>Guten Morgen</de>** | **<de>Wie geht es dir?</de>** | Jak się masz? |" in de_ann
     assert "<de>Jak się masz?</de>" not in de_ann
+
+
+def test_annotate_markdown_never_mixes_polish_and_spanish_in_parenthesized_or_paired_bullets():
+    from app.plugins.utilities.language_guard.tagger import annotate_markdown_target_spans
+
+    md = (
+        "- rodzaju gramatycznego i liczby (el/la, un/una, los/las)\n"
+        "- podstawowych pytań (qué, quién, dónde, cuándo, cuánto, cuál)\n"
+        "- rozróżnienia **tú** vs **usted** (forma nieformalna i formalna)\n"
+        "- Buenos días — Dzień dobry\n"
+        "- Hola, ¿cómo estás?\n"
+    )
+    ann = annotate_markdown_target_spans(md, primary_lang="pl", secondary_langs=["es"])
+    # Polish prefixes stay completely OUTSIDE <es> tags; ONLY the Spanish inside (...) is tagged!
+    assert "- rodzaju gramatycznego i liczby (<es>el/la, un/una, los/las</es>)" in ann
+    assert "- podstawowych pytań (<es>qué, quién, dónde, cuándo, cuánto, cuál</es>)" in ann
+    # Polish parenthetical note is NOT tagged
+    assert "(forma nieformalna i formalna)" in ann
+    assert "**<es>tú</es>**" in ann and "**<es>usted</es>**" in ann
+    # Translation pair tags ONLY the Spanish half
+    assert "- <es>Buenos días</es> — Dzień dobry" in ann
+    # Pure Spanish bullet IS tagged cleanly
+    assert "- <es>Hola, ¿cómo estás?</es>" in ann

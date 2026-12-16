@@ -94,6 +94,9 @@ _STOPWORDS: dict[str, set[str]] = {
         "słowo", "slowo", "dom", "rano", "wieczór", "dobranoc", "zwroty", "przykład", "przykłady",
         "mówimy", "mowimy", "znaczy", "znaczenie", "polski", "hiszpański", "tabela", "lekcja",
         "początkujący", "test", "plan", "uwaga", "gramatyczna", "zdanie", "rozmowa", "pytania",
+        "i", "w", "z", "oraz", "lub", "rodzaju", "gramatycznego", "liczby", "liczb", "podstawowych",
+        "pytań", "czasowników", "czasownik", "alfabetu", "wymowy", "litery", "forma", "formalna",
+        "nieformalna", "końcówce", "rozróżnienia", "regularnych", "nieregularnych", "słownictwo",
     },
     "es": {
         "hola", "buenos", "buenas", "días", "dias", "tardes", "noches", "gracias", "favor",
@@ -471,6 +474,27 @@ _SKIP_COL_KEYWORDS = {
 }
 _BRACKET_PHONETIC_RE = re.compile(r"^\s*\[[^\]]+\]\s*$")
 _HAS_LETTERS_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿĄĆĘŁŃÓŚŹŻąćęłńóśźżА-Яа-яЁё]")
+_PAREN_SPAN_RE = re.compile(r"(\([^()\n]{2,160}\))")
+_PAIR_SPLIT_RE = re.compile(r"^(.+?)(\s+[–—=]\s+|\s+-\s+)(.+)$")
+_PL_STRICT_DIGRAPH_RE = re.compile(r"(cz|sz|rz|dz|dż|dź)", re.IGNORECASE)
+
+
+def _contains_primary_lang_signal(text: str, primary_lang: str) -> bool:
+    """Return True if text clearly contains characters or stopwords belonging to primary_lang."""
+    if not text:
+        return False
+    uniq = _UNIQUE_CHARS.get(primary_lang)
+    if uniq and any(ch in uniq for ch in text):
+        return True
+    words = [w.lower() for w in _WORD_RE.findall(text)]
+    if not words:
+        return False
+    stops = _STOPWORDS.get(primary_lang, set())
+    if stops and any(w in stops for w in words):
+        return True
+    if primary_lang == "pl" and any(_PL_STRICT_DIGRAPH_RE.search(w) for w in words):
+        return True
+    return False
 
 
 def _classify_table_column(header: str, target_langs: Sequence[str], primary_lang: str) -> Optional[str]:
@@ -609,7 +633,9 @@ def annotate_markdown_target_spans(
             out_lines.append(line)
             continue
 
-        # Non-table lines: annotate visual cues (**bold**, *italic*, quoted spans) that score as target language
+        # Non-table lines:
+        # 1) Annotate visual cues (**bold**, *italic*, quoted spans) that are pure target language
+        # 2) In non-visual segments, also annotate pure target-language parenthesized examples like (el/la, un/una)
         parts = _VISUAL_SPAN_RE.split(line)
         changed = False
         rebuilt: List[str] = []
@@ -618,25 +644,86 @@ def annotate_markdown_target_spans(
                 continue
             if _VISUAL_SPAN_RE.fullmatch(part):
                 plain = strip_markdown_for_speech(part).strip("„”«»\"' ").strip()
-                if plain and len(plain) > 1 and not _BRACKET_PHONETIC_RE.match(plain) and _HAS_LETTERS_RE.search(plain):
+                if (
+                    plain
+                    and len(plain) > 1
+                    and not _BRACKET_PHONETIC_RE.match(plain)
+                    and _HAS_LETTERS_RE.search(plain)
+                    and not _contains_primary_lang_signal(plain, base)
+                ):
                     det_lang, margin = _score_span(plain, cands, fallback=base)
                     if det_lang in target_set and margin >= 0.8:
                         rebuilt.append(_wrap_preserving_inline_md(part, det_lang))
                         changed = True
                         continue
-            rebuilt.append(part)
+                rebuilt.append(part)
+                continue
 
-        # If no visual cue matched, check if a plain dialogue/example line itself is clearly in the target language
+            # Scan parenthesized groups inside plain text (e.g. "rodzaju gramatycznego (el/la, un/una)")
+            if "(" in part and ")" in part:
+                sub_parts = _PAREN_SPAN_RE.split(part)
+                for sp in sub_parts:
+                    if not sp:
+                        continue
+                    if _PAREN_SPAN_RE.fullmatch(sp):
+                        inner = sp[1:-1]
+                        plain_in = strip_markdown_for_speech(inner).strip()
+                        if (
+                            plain_in
+                            and len(plain_in) > 1
+                            and _HAS_LETTERS_RE.search(plain_in)
+                            and not _contains_primary_lang_signal(plain_in, base)
+                        ):
+                            det_lang, margin = _score_span(plain_in, cands, fallback=base)
+                            if det_lang in target_set and margin >= 0.8:
+                                rebuilt.append(f"(<{det_lang}>{inner}</{det_lang}>)")
+                                changed = True
+                                continue
+                    rebuilt.append(sp)
+            else:
+                rebuilt.append(part)
+
+        # 3) If neither visual cues nor parenthesized groups matched, check plain bullet/dialogue lines:
+        #    - First split translation pairs ("Hola — Cześć") and tag ONLY the pure target-language side
+        #    - Otherwise tag the whole body ONLY if it has ZERO primary-language signals and no parentheses
         if not changed:
             m_prefix = re.match(r"^(\s*(?:[-*•–—]|\d+[.)])\s+|\s*[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{1,18}:\s+)(.+)$", line)
             if m_prefix:
                 lead_p, body_p = m_prefix.group(1), m_prefix.group(2)
-                plain_body = strip_markdown_for_speech(body_p).strip()
-                if plain_body and len(plain_body) > 2 and _HAS_LETTERS_RE.search(plain_body):
-                    det_lang, margin = _score_span(plain_body, cands, fallback=base)
-                    if det_lang in target_set and margin >= 1.5:
-                        out_lines.append(f"{lead_p}<{det_lang}>{body_p}</{det_lang}>")
+                m_pair = _PAIR_SPLIT_RE.match(body_p)
+                if m_pair:
+                    left_s, sep_s, right_s = m_pair.group(1), m_pair.group(2), m_pair.group(3)
+                    left_out, right_out = left_s, right_s
+                    for side_idx, side_txt in enumerate((left_s, right_s)):
+                        plain_side = strip_markdown_for_speech(side_txt).strip()
+                        if (
+                            plain_side
+                            and len(plain_side) > 1
+                            and _HAS_LETTERS_RE.search(plain_side)
+                            and not _contains_primary_lang_signal(plain_side, base)
+                        ):
+                            det_lang, margin = _score_span(plain_side, cands, fallback=base)
+                            if det_lang in target_set and margin >= 1.0:
+                                wrapped_side = _wrap_preserving_inline_md(side_txt, det_lang)
+                                if side_idx == 0:
+                                    left_out = wrapped_side
+                                else:
+                                    right_out = wrapped_side
+                    if left_out != left_s or right_out != right_s:
+                        out_lines.append(f"{lead_p}{left_out}{sep_s}{right_out}")
                         continue
+                elif "(" not in body_p and ")" not in body_p:
+                    plain_body = strip_markdown_for_speech(body_p).strip()
+                    if (
+                        plain_body
+                        and len(plain_body) > 2
+                        and _HAS_LETTERS_RE.search(plain_body)
+                        and not _contains_primary_lang_signal(plain_body, base)
+                    ):
+                        det_lang, margin = _score_span(plain_body, cands, fallback=base)
+                        if det_lang in target_set and margin >= 1.5:
+                            out_lines.append(f"{lead_p}<{det_lang}>{body_p}</{det_lang}>")
+                            continue
 
         out_lines.append("".join(rebuilt))
 
