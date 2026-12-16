@@ -4,6 +4,7 @@ import {
   Activity,
   AlertTriangle,
   ClipboardCheck,
+  CornerDownRight,
   Loader2,
   Maximize2,
   MessageSquare,
@@ -46,6 +47,7 @@ import {
   formatMessageTimestamp,
   parseOpenAISseLine,
 } from './chatUtils';
+import { buildContextualQuickReplies } from './quickReplies';
 
 export { parseOpenAISseLine };
 
@@ -89,7 +91,7 @@ function formatRecordingTimer(sec: number): string {
 }
 
 export const PlaygroundPage: React.FC = () => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [params, setParams] = useSearchParams();
   const [models, setModels] = useState<ExposedModel[]>([]);
   const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
@@ -867,6 +869,24 @@ export const PlaygroundPage: React.FC = () => {
     }
   };
 
+  const handleFillQuickReply = useCallback((fillText: string) => {
+    setInput(fillText);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        el.style.height = 'auto';
+        el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+        const len = fillText.length;
+        try {
+          el.setSelectionRange(len, len);
+        } catch {
+          // ignore selection range errors on unsupported inputs
+        }
+      }
+    });
+  }, []);
+
   const sendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!input.trim() || !activeSessionId || !activeModelSlug || sending) return;
@@ -1486,6 +1506,32 @@ export const PlaygroundPage: React.FC = () => {
                         <ExamResultCard result={m.examResult} />
                       </div>
                     )}
+
+                    {m.role === 'assistant' && isLastMsg && !sending && !serverGenerating && !quizLive && m.content && (() => {
+                      const chips = buildContextualQuickReplies({
+                        latestAssistantContent: m.content,
+                        userSettings,
+                        progression,
+                        uiLocale: locale,
+                      });
+                      if (chips.length === 0) return null;
+                      return (
+                        <div className="flex flex-wrap gap-1.5 pt-1.5 pl-1 max-w-[92%] sm:max-w-[84%]">
+                          {chips.map((chip, cIdx) => (
+                            <button
+                              key={`${msgKey}-qr-${cIdx}`}
+                              type="button"
+                              onClick={() => handleFillQuickReply(chip.fillText)}
+                              title={t('chat.quickReplyHint')}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-[#E7DFD3] bg-[#FAF8F4] hover:border-[#F7945E] hover:bg-[#FFF4ED] hover:text-[#B84A16] px-3 py-1.5 text-xs font-medium text-[#3F3D39] shadow-sm transition-colors text-left"
+                            >
+                              <CornerDownRight className="w-3 h-3 text-[#E57A42] shrink-0" />
+                              <span>{chip.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })}

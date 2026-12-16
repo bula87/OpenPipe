@@ -136,6 +136,7 @@ export const en = {
   'chat.audioModeAutoplayHint': 'Autoplay — generates TTS audio in the pipeline and plays replies automatically',
   'chat.listenReply': 'Listen',
   'chat.tapToPronounce': 'Click to hear pronunciation',
+  'chat.quickReplyHint': 'Click to fill reply (editable before sending)',
   'chat.playbackSpeed': 'Playback speed',
   'chat.progressTab': 'Progress & Quizzes',
   'chat.traceTab': 'Trace & State',
