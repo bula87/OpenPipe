@@ -94,7 +94,7 @@ _STOPWORDS: dict[str, set[str]] = {
         "słowo", "slowo", "dom", "rano", "wieczór", "dobranoc", "zwroty", "przykład", "przykłady",
         "mówimy", "mowimy", "znaczy", "znaczenie", "polski", "hiszpański", "tabela", "lekcja",
         "początkujący", "test", "plan", "uwaga", "gramatyczna", "zdanie", "rozmowa", "pytania",
-        "i", "w", "z", "oraz", "lub", "rodzaju", "gramatycznego", "liczby", "liczb", "podstawowych",
+        "i", "w", "z", "oraz", "rodzaju", "gramatycznego", "liczby", "liczb", "podstawowych",
         "pytań", "czasowników", "czasownik", "alfabetu", "wymowy", "litery", "forma", "formalna",
         "nieformalna", "końcówce", "rozróżnienia", "regularnych", "nieregularnych", "słownictwo",
     },
