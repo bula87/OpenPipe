@@ -1,18 +1,46 @@
 import React from 'react';
+import { Loader2, Volume2 } from 'lucide-react';
 
-interface MarkdownContentProps {
+export interface PhrasePronounceOptions {
+  onSpeakPhrase?: (text: string, lang: string) => void;
+  activePhraseKey?: string | null;
+  activePhraseState?: 'loading' | 'playing' | null;
+  pronounceHint?: string;
+}
+
+interface MarkdownContentProps extends PhrasePronounceOptions {
   content: string;
 }
 
+export function buildPhraseKey(lang: string, text: string): string {
+  return `${(lang || 'es').toLowerCase()}:${(text || '').replace(/\s+/g, ' ').trim().toLowerCase()}`;
+}
+
+function cleanPhraseTextForSpeech(raw: string): string {
+  return (raw || '')
+    .replace(INLINE_LANG_TAG_RE, '')
+    .replace(/(\*\*|__|~~|`)/g, '')
+    .replace(/\*([^*\n]+)\*/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const LANG_TAG_SPAN_RE =
+  /<(?:lang:)?(en|pl|es|de|fr|it|pt|ru|ja|ko|zh)>([\s\S]+?)<\/(?:lang(?::[a-z]{2})?|(?:en|pl|es|de|fr|it|pt|ru|ja|ko|zh))>/i;
+
 /**
- * Render inline markdown (**bold**, *italic*, ~~strike~~, `code`, [text](url))
+ * Render inline markdown (**bold**, *italic*, ~~strike~~, `code`, [text](url), and clickable <es>...</es> spans)
  * as safe React nodes without dangerouslySetInnerHTML.
  */
-export function renderInlineMarkdown(text: string, keyPrefix: string): React.ReactNode[] {
+export function renderInlineMarkdown(
+  text: string,
+  keyPrefix: string,
+  phraseOpts?: PhrasePronounceOptions,
+): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
-  // Match inline code, ***bold italic***, **bold** (allowing nested *italic*), *italic* (allowing nested **bold**), ~~strike~~, or safe http(s) links
+  // Match <lang>...</lang> spans, inline code, ***bold italic***, **bold**, *italic*, ~~strike~~, or safe http(s) links
   const pattern =
-    /(`[^`\n]+`|\*\*\*[^*\n]+?\*\*\*|\*\*(?:(?!\*\*).)+?\*\*|__(?:(?!__).)+?__|~~[^~\n]+?~~|\*(?!\*|\s)(?:\*\*[^*\n]+?\*\*|[^*\n])+?(?<!\*)\*(?!\*)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\))/g;
+    /(<(?:lang:)?(?:en|pl|es|de|fr|it|pt|ru|ja|ko|zh)>[\s\S]+?<\/(?:lang(?::[a-z]{2})?|(?:en|pl|es|de|fr|it|pt|ru|ja|ko|zh))>|`[^`\n]+`|\*\*\*[^*\n]+?\*\*\*|\*\*(?:(?!\*\*).)+?\*\*|__(?:(?!__).)+?__|~~[^~\n]+?~~|\*(?!\*|\s)(?:\*\*[^*\n]+?\*\*|[^*\n])+?(?<!\*)\*(?!\*)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\))/gi;
 
   let lastIdx = 0;
   let match: RegExpExecArray | null;
@@ -25,7 +53,54 @@ export function renderInlineMarkdown(text: string, keyPrefix: string): React.Rea
     const token = match[0];
     const key = `${keyPrefix}-i-${k++}`;
 
-    if (token.startsWith('`') && token.endsWith('`')) {
+    const langMatch = token.startsWith('<') ? LANG_TAG_SPAN_RE.exec(token) : null;
+    if (langMatch) {
+      const langCode = langMatch[1].toLowerCase();
+      const innerRaw = langMatch[2];
+      const speakText = cleanPhraseTextForSpeech(innerRaw);
+      if (phraseOpts?.onSpeakPhrase && speakText) {
+        const pKey = buildPhraseKey(langCode, speakText);
+        const isActive = phraseOpts.activePhraseKey === pKey;
+        const isLoading = isActive && phraseOpts.activePhraseState === 'loading';
+        const isPlaying = isActive && phraseOpts.activePhraseState === 'playing';
+        const triggerSpeak = (e: React.SyntheticEvent) => {
+          e.stopPropagation();
+          phraseOpts.onSpeakPhrase?.(speakText, langCode);
+        };
+        nodes.push(
+          <span
+            key={key}
+            role="button"
+            tabIndex={0}
+            data-phrase-lang={langCode}
+            data-phrase-text={speakText}
+            title={phraseOpts.pronounceHint || 'Click to hear pronunciation'}
+            onClick={triggerSpeak}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                triggerSpeak(e);
+              }
+            }}
+            className={`inline rounded px-0.5 transition-colors cursor-pointer underline decoration-dotted underline-offset-4 ${
+              isLoading || isPlaying
+                ? 'bg-[#FFF4ED] text-[#B84A16] decoration-[#E57A42]'
+                : 'decoration-[#F7945E]/70 hover:bg-[#FFF4ED] hover:text-[#B84A16]'
+            }`}
+          >
+            {renderInlineMarkdown(innerRaw, key)}
+            {isLoading && (
+              <Loader2 className="inline w-3 h-3 ml-1 -mt-0.5 animate-spin text-[#E57A42]" aria-hidden="true" />
+            )}
+            {isPlaying && (
+              <Volume2 className="inline w-3 h-3 ml-1 -mt-0.5 text-[#E57A42] animate-pulse" aria-hidden="true" />
+            )}
+          </span>,
+        );
+      } else {
+        nodes.push(...renderInlineMarkdown(innerRaw, key, phraseOpts));
+      }
+    } else if (token.startsWith('`') && token.endsWith('`')) {
       nodes.push(
         <code
           key={key}
@@ -37,25 +112,25 @@ export function renderInlineMarkdown(text: string, keyPrefix: string): React.Rea
     } else if (token.startsWith('***') && token.endsWith('***') && token.length > 6) {
       nodes.push(
         <strong key={key} className="font-bold italic text-[#1E1D1B]">
-          {renderInlineMarkdown(token.slice(3, -3), key)}
+          {renderInlineMarkdown(token.slice(3, -3), key, phraseOpts)}
         </strong>,
       );
     } else if ((token.startsWith('**') && token.endsWith('**')) || (token.startsWith('__') && token.endsWith('__'))) {
       nodes.push(
         <strong key={key} className="font-bold text-[#1E1D1B]">
-          {renderInlineMarkdown(token.slice(2, -2), key)}
+          {renderInlineMarkdown(token.slice(2, -2), key, phraseOpts)}
         </strong>,
       );
     } else if (token.startsWith('~~') && token.endsWith('~~')) {
       nodes.push(
         <del key={key} className="line-through text-[#8E8980]">
-          {renderInlineMarkdown(token.slice(2, -2), key)}
+          {renderInlineMarkdown(token.slice(2, -2), key, phraseOpts)}
         </del>,
       );
     } else if (token.startsWith('*') && token.endsWith('*')) {
       nodes.push(
         <em key={key} className="italic">
-          {renderInlineMarkdown(token.slice(1, -1).trim(), key)}
+          {renderInlineMarkdown(token.slice(1, -1).trim(), key, phraseOpts)}
         </em>,
       );
     } else if (match[2] && match[3]) {
@@ -102,8 +177,20 @@ export function stripInlineLangTags(text: string): string {
   return (text || '').replace(INLINE_LANG_TAG_RE, '');
 }
 
-export const MarkdownContent: React.FC<MarkdownContentProps> = ({ content }) => {
-  const lines = stripInlineLangTags(content).replace(/\r\n/g, '\n').split('\n');
+export const MarkdownContent: React.FC<MarkdownContentProps> = ({
+  content,
+  onSpeakPhrase,
+  activePhraseKey,
+  activePhraseState,
+  pronounceHint,
+}) => {
+  const phraseOpts: PhrasePronounceOptions | undefined = onSpeakPhrase
+    ? { onSpeakPhrase, activePhraseKey, activePhraseState, pronounceHint }
+    : undefined;
+  const renderInlineWithOpts = (text: string, keyPrefix: string) =>
+    renderInlineMarkdown(text, keyPrefix, phraseOpts);
+  const rawSource = onSpeakPhrase ? content || '' : stripInlineLangTags(content);
+  const lines = rawSource.replace(/\r\n/g, '\n').split('\n');
   const blocks: React.ReactNode[] = [];
   let i = 0;
   let bKey = 0;
@@ -164,7 +251,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ content }) => 
           : 'text-sm font-bold text-[#2F2D2A] mt-2.5 mb-1';
       blocks.push(
         <div key={key} className={cls}>
-          {renderInline(text, key)}
+          {renderInlineWithOpts(text, key)}
         </div>,
       );
       i += 1;
@@ -188,7 +275,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ content }) => 
               <tr className="bg-[#F7F5F0] border-b border-[#EAE4DA]">
                 {headers.map((h, hi) => (
                   <th key={hi} className="px-2 py-1.5 font-bold text-[#1E1D1B] align-bottom">
-                    {renderInline(h, `${key}-th-${hi}`)}
+                    {renderInlineWithOpts(h, `${key}-th-${hi}`)}
                   </th>
                 ))}
               </tr>
@@ -198,7 +285,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ content }) => 
                 <tr key={ri} className="hover:bg-[#FCFBF8]">
                   {headers.map((_, ci) => (
                     <td key={ci} className="px-2 py-1.5 text-[#3F3D39] align-top break-words">
-                      {renderInline(row[ci] || '', `${key}-td-${ri}-${ci}`)}
+                      {renderInlineWithOpts(row[ci] || '', `${key}-td-${ri}-${ci}`)}
                     </td>
                   ))}
                 </tr>
@@ -227,11 +314,11 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ content }) => 
             /^[-*+]\s+/.test(ql) ? (
               <div key={qi} className="flex items-start gap-1.5 leading-relaxed">
                 <span className="text-[#E57A42] font-bold">•</span>
-                <span>{renderInline(ql.replace(/^[-*+]\s+/, ''), `${key}-q-${qi}`)}</span>
+                <span>{renderInlineWithOpts(ql.replace(/^[-*+]\s+/, ''), `${key}-q-${qi}`)}</span>
               </div>
             ) : (
               <p key={qi} className="leading-relaxed">
-                {renderInline(ql, `${key}-q-${qi}`)}
+                {renderInlineWithOpts(ql, `${key}-q-${qi}`)}
               </p>
             ),
           )}
@@ -268,11 +355,11 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ content }) => 
                 >
                   ✓
                 </span>
-                <span>{renderInline(it.text, `${key}-li-${ii}`)}</span>
+                <span>{renderInlineWithOpts(it.text, `${key}-li-${ii}`)}</span>
               </li>
             ) : (
               <li key={ii} className="leading-relaxed">
-                {renderInline(it.text, `${key}-li-${ii}`)}
+                {renderInlineWithOpts(it.text, `${key}-li-${ii}`)}
               </li>
             ),
           )}
@@ -299,7 +386,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ content }) => 
         >
           {items.map((it, ii) => (
             <li key={ii} className="leading-relaxed">
-              {renderInline(it, `${key}-ol-${ii}`)}
+              {renderInlineWithOpts(it, `${key}-ol-${ii}`)}
             </li>
           ))}
         </ol>,
@@ -329,7 +416,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ content }) => 
         {paraLines.map((pl, pi) => (
           <React.Fragment key={pi}>
             {pi > 0 && <br />}
-            {renderInline(pl, `${key}-p-${pi}`)}
+            {renderInlineWithOpts(pl, `${key}-p-${pi}`)}
           </React.Fragment>
         ))}
       </p>,

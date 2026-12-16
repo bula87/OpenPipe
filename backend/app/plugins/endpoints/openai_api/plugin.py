@@ -30,6 +30,7 @@ class StreamEvent:
     audio: Optional[Dict[str, Any]] = None
     stage: Optional[str] = None
     user_transcript: Optional[Dict[str, Any]] = None
+    annotated_content: Optional[str] = None
     done: bool = False
     error: Optional[str] = None
     usage: Optional[Dict[str, Any]] = None
@@ -45,6 +46,7 @@ class RequestBridge:
     emit_web_events: bool = False
     collected_parts: List[str] = field(default_factory=list)
     output_audio: Optional[Dict[str, Any]] = None
+    annotated_content: Optional[str] = None
     stt_result: Optional[Dict[str, Any]] = None
     tts_error: Optional[str] = None
     error_message: Optional[str] = None
@@ -61,6 +63,14 @@ class RequestBridge:
         if isinstance(audio, dict) and audio.get("data"):
             self.output_audio = audio
             await self.queue.put(StreamEvent(audio=audio))
+
+    async def push_annotated_content(self, annotated: str) -> None:
+        clean = (annotated or "").strip()
+        if not clean:
+            return
+        self.annotated_content = clean
+        if self.emit_web_events and not self.completed:
+            await self.queue.put(StreamEvent(annotated_content=clean))
 
     async def push_stage(self, stage: str) -> None:
         if not self.emit_web_events or self.completed or not stage or stage == self.last_stage:
@@ -467,6 +477,8 @@ class OpenAIApiPlugin(BasePlugin):
                 ).strip()
                 if exam_md:
                     await bridge.push_delta(f"\n\n---\n\n{exam_md}")
+                if isinstance(last_ctx.get("annotated_markdown"), str) and last_ctx["annotated_markdown"].strip():
+                    await bridge.push_annotated_content(last_ctx["annotated_markdown"])
                 if isinstance(last_ctx.get("output_audio"), dict):
                     await bridge.push_audio(last_ctx["output_audio"])
                 await bridge.finish(usage=usage if include_usage else None, finish_reason="stop")
@@ -489,6 +501,8 @@ class OpenAIApiPlugin(BasePlugin):
             text = f"{text}\n\n---\n\n{exam_md}" if text else exam_md
         if text:
             await bridge.push_delta(text)
+        if isinstance(ctx.get("annotated_markdown"), str) and ctx["annotated_markdown"].strip():
+            await bridge.push_annotated_content(ctx["annotated_markdown"])
         output_audio = ctx.get("output_audio")
         if isinstance(output_audio, dict) and output_audio.get("data"):
             await bridge.push_audio(output_audio)

@@ -12,6 +12,7 @@ export interface ChatMsg {
   id?: string;
   role: 'user' | 'assistant';
   content: string;
+  annotatedContent?: string | null;
   runId?: string;
   createdAt?: string | null;
   examResult?: ExamResult | null;
@@ -134,6 +135,7 @@ export interface ParsedSseEvent {
   audio?: ChatAudioPayload;
   stage?: string;
   userTranscript?: { text: string; language?: string };
+  annotatedContent?: string;
   done?: boolean;
 }
 
@@ -156,6 +158,9 @@ export function parseOpenAISseLine(line: string): ParsedSseEvent {
             language: typeof ev.language === 'string' ? ev.language : undefined,
           },
         };
+      }
+      if (ev.type === 'annotated_content' && typeof ev.content === 'string' && ev.content.trim()) {
+        return { annotatedContent: ev.content };
       }
       return {};
     }

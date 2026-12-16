@@ -137,6 +137,7 @@ export const es: TranslationDict = {
   'chat.audioModeNoAutoplayHint': 'Audio sin reproducción automática — genera TTS en el pipeline sin reproducir automáticamente',
   'chat.audioModeAutoplayHint': 'Reproducción automática — genera TTS en el pipeline y reproduce las respuestas automáticamente',
   'chat.listenReply': 'Escuchar',
+  'chat.tapToPronounce': 'Pulsa para escuchar la pronunciación',
   'chat.playbackSpeed': 'Velocidad de reproducción',
   'chat.progressTab': 'Progreso y quizzes',
   'chat.traceTab': 'Traza y estado',

@@ -17,7 +17,11 @@ from app.core.llm_prompt import LANGUAGE_NAMES, language_display_name
 from app.core.protocol import PayloadFormat, PipelineMessage, StreamType, extract_text_data, is_pipeline_error_text
 from app.engine.llm_helper import call_llm_batch
 from app.plugins.base import BasePlugin
-from app.plugins.utilities.language_guard.tagger import normalize_lang_code, tag_text_hybrid
+from app.plugins.utilities.language_guard.tagger import (
+    annotate_markdown_target_spans,
+    normalize_lang_code,
+    tag_text_hybrid,
+)
 from app.plugins.utilities.user_settings.plugin import language_name_to_code
 from app.schemas.plugin import IOPortDecl, NodeManifest, PluginManifest
 
@@ -251,7 +255,7 @@ class LanguageGuardPlugin(BasePlugin):
         # --- Non-blocking stream-through path for `tag_for_tts` ---
         if raw_op_mode == "tag_for_tts" and msg.stream_type == StreamType.GENERATOR:
             should_tag = self._should_tag_for_context(config, ctx)
-            if not should_tag:
+            if not should_tag and not secondary_codes:
                 ctx["trace_summary"] = "stream passthrough (text-only turn)"
                 return PipelineMessage(
                     session_id=msg.session_id,
@@ -289,18 +293,31 @@ class LanguageGuardPlugin(BasePlugin):
                 if not full_text.strip() or is_pipeline_error_text(full_text):
                     return
 
-                tagged_speech, note = await tag_text_hybrid(
-                    full_text,
-                    primary_lang=primary_code,
-                    secondary_langs=secondary_codes,
-                    strategy=strategy,
-                    tagger_provider_id=tagger_pid,
-                    failover_provider_id=failover_pid,
-                    session_id=msg.session_id,
-                )
                 tail_ctx = dict(last_ctx)
-                tail_ctx["tts_tagged_text"] = tagged_speech
-                tail_ctx["trace_summary"] = f"tagged for TTS ({note})"
+                if secondary_codes:
+                    annotated = annotate_markdown_target_spans(
+                        full_text,
+                        primary_lang=primary_code,
+                        secondary_langs=secondary_codes,
+                    )
+                    if annotated and annotated != full_text:
+                        tail_ctx["annotated_markdown"] = annotated
+
+                if should_tag:
+                    tagged_speech, note = await tag_text_hybrid(
+                        full_text,
+                        primary_lang=primary_code,
+                        secondary_langs=secondary_codes,
+                        strategy=strategy,
+                        tagger_provider_id=tagger_pid,
+                        failover_provider_id=failover_pid,
+                        session_id=msg.session_id,
+                    )
+                    tail_ctx["tts_tagged_text"] = tagged_speech
+                    tail_ctx["trace_summary"] = f"tagged for TTS ({note})"
+                else:
+                    tail_ctx["trace_summary"] = "stream passthrough + local phrase spans"
+
                 yield PipelineMessage(
                     session_id=msg.session_id,
                     source_node_id=node_id,
@@ -310,7 +327,11 @@ class LanguageGuardPlugin(BasePlugin):
                     context=tail_ctx,
                 )
 
-            ctx["trace_summary"] = f"stream-through + post-stream {config.get('tagging_strategy', 'hybrid')} TTS tagger"
+            ctx["trace_summary"] = (
+                f"stream-through + post-stream {config.get('tagging_strategy', 'hybrid')} TTS tagger"
+                if should_tag
+                else "stream-through + local phrase spans"
+            )
             return PipelineMessage(
                 session_id=msg.session_id,
                 source_node_id=node_id,
@@ -378,8 +399,16 @@ class LanguageGuardPlugin(BasePlugin):
                 ctx["llm_text"] = final_text
                 notes.append(f"translated {det_code} → {primary_code}")
 
-        # Step 2: Hybrid A+B TTS language tagging (tag_for_tts / guard_and_tag)
+        # Step 2: Hybrid A+B TTS language tagging + local Markdown phrase annotation (tag_for_tts / guard_and_tag)
         if raw_op_mode in ("tag_for_tts", "guard_and_tag"):
+            if secondary_codes:
+                annotated = annotate_markdown_target_spans(
+                    final_text,
+                    primary_lang=primary_code,
+                    secondary_langs=secondary_codes,
+                )
+                if annotated and annotated != final_text:
+                    ctx["annotated_markdown"] = annotated
             if self._should_tag_for_context(config, ctx):
                 tagged_speech, tag_note = await tag_text_hybrid(
                     final_text,

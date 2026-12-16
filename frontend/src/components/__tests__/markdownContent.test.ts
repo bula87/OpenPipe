@@ -36,4 +36,37 @@ describe('renderInlineMarkdown', () => {
       stripInlineLangTags('### <pl>Powitania</pl>\n\n| <es>**Hola**</es> | <pl>Cześć</pl> |'),
     ).toBe('### Powitania\n\n| **Hola** | Cześć |');
   });
+
+  it('renders clickable <es> pronunciation spans when onSpeakPhrase is provided and preserves nested bold', () => {
+    const spoken: Array<{ text: string; lang: string }> = [];
+    const out = renderInlineMarkdown(
+      'Powiedz **<es>Buenos días</es>** lub <es>*¡Hola!*</es> rano.',
+      't4',
+      {
+        onSpeakPhrase: (text, lang) => spoken.push({ text, lang }),
+      },
+    );
+    expect(flattenText(out)).toBe('Powiedz Buenos días lub ¡Hola! rano.');
+
+    // Find interactive button spans recursively and invoke onClick
+    const buttons: React.ReactElement[] = [];
+    const walk = (n: React.ReactNode) => {
+      if (Array.isArray(n)) {
+        n.forEach(walk);
+      } else if (React.isValidElement(n)) {
+        if ((n.props as any).role === 'button') buttons.push(n);
+        walk((n.props as any).children);
+      }
+    };
+    walk(out);
+    expect(buttons).toHaveLength(2);
+    expect((buttons[0].props as any)['data-phrase-lang']).toBe('es');
+    expect((buttons[0].props as any)['data-phrase-text']).toBe('Buenos días');
+    (buttons[0].props as any).onClick({ stopPropagation: () => {} });
+    (buttons[1].props as any).onClick({ stopPropagation: () => {} });
+    expect(spoken).toEqual([
+      { text: 'Buenos días', lang: 'es' },
+      { text: '¡Hola!', lang: 'es' },
+    ]);
+  });
 });

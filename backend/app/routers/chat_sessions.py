@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
@@ -408,6 +409,92 @@ async def speak_chat_message(
         await db.commit()
 
     return {"audio": audio_obj, "cached": False}
+
+
+_PHRASE_TTS_CACHE: "OrderedDict[tuple[str, str, str], Dict[str, Any]]" = OrderedDict()
+_PHRASE_TTS_CACHE_MAX = 256
+
+
+class SpeakPhraseRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=400)
+    lang: str = Field(default="es", min_length=2, max_length=16)
+
+
+@router.post("/{session_id}/speak-phrase")
+async def speak_chat_phrase(
+    session_id: str,
+    body: SpeakPhraseRequest,
+    db: AsyncSession = Depends(get_async_db),
+):
+    """Instant on-demand TTS pronunciation for a single tapped word/phrase (e.g. <es>Buenos días</es>)."""
+    from app.plugins.utilities.language_guard.tagger import normalize_lang_code
+
+    phrase = " ".join((body.text or "").split()).strip()
+    if not phrase:
+        raise HTTPException(status_code=400, detail="Phrase text is empty")
+    lang_code = normalize_lang_code(body.lang) or "es"
+
+    sess = (await db.execute(select(ChatSession).where(ChatSession.id == session_id))).scalar_one_or_none()
+    if sess is None:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+
+    pipeline: Optional[Pipeline] = None
+    if sess.pipeline_id:
+        pipeline = (await db.execute(select(Pipeline).where(Pipeline.id == sess.pipeline_id))).scalar_one_or_none()
+    if pipeline is None and sess.model_slug:
+        routes = await list_exposed_models(db)
+        matched = next((r for r in routes if r.model_slug == sess.model_slug), None)
+        if matched:
+            pipeline = matched.pipeline
+    if pipeline is None:
+        raise HTTPException(status_code=404, detail="Pipeline for this chat session was not found")
+
+    cache_key = (str(pipeline.id), lang_code, phrase.lower())
+    cached_audio = _PHRASE_TTS_CACHE.get(cache_key)
+    if cached_audio is not None:
+        _PHRASE_TTS_CACHE.move_to_end(cache_key)
+        return {"audio": cached_audio, "cached": True, "lang": lang_code, "text": phrase}
+
+    nodes = (pipeline.dag_json or {}).get("nodes") or []
+    tts_node = next((n for n in nodes if (n.get("data") or {}).get("plugin_type") == "universal_tts"), None)
+    if tts_node is None:
+        raise HTTPException(status_code=400, detail="This pipeline does not have a Text-to-Speech (TTS) node configured")
+
+    node_data = dict(tts_node.get("data") or {})
+    pid = str(node_data.get("provider_instance_id") or "").strip()
+    if not pid:
+        raise HTTPException(status_code=400, detail="The pipeline's TTS node has no TTS provider selected")
+
+    prov = (await db.execute(select(Provider).where(Provider.id == pid))).scalar_one_or_none()
+    if prov is None:
+        raise HTTPException(status_code=404, detail="Configured TTS provider not found")
+
+    merged_cfg: Dict[str, Any] = dict(prov.config or {})
+    for k, v in node_data.items():
+        if v in (None, "") and k in merged_cfg:
+            continue
+        merged_cfg[k] = v
+
+    fo_id = str(node_data.get("failover_provider_id") or "").strip()
+    if fo_id:
+        fo_prov = (await db.execute(select(Provider).where(Provider.id == fo_id))).scalar_one_or_none()
+        if fo_prov is not None:
+            merged_cfg["_failover_provider_config"] = dict(fo_prov.config or {})
+
+    tagged_override = f"<{lang_code}>{phrase}</{lang_code}>"
+    audio_obj, tts_err, _summary = await OpenAITTSPlugin.synthesize_text(
+        config=merged_cfg,
+        text=phrase,
+        tts_input_override=tagged_override,
+    )
+    if audio_obj is None:
+        raise HTTPException(status_code=502, detail=f"TTS synthesis failed: {tts_err or 'Unknown error'}")
+
+    _PHRASE_TTS_CACHE[cache_key] = audio_obj
+    while len(_PHRASE_TTS_CACHE) > _PHRASE_TTS_CACHE_MAX:
+        _PHRASE_TTS_CACHE.popitem(last=False)
+
+    return {"audio": audio_obj, "cached": False, "lang": lang_code, "text": phrase}
 
 
 @router.post("/{session_id}/clear")

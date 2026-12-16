@@ -578,6 +578,14 @@ class OpenAITTSPlugin(BasePlugin):
             out.context["trace_summary"] = f"skipped TTS ({skip_reason})"
             return out
 
+        req_id = str(ctx.get("request_id") or "")
+        if req_id:
+            from app.plugins.endpoints.openai_api.plugin import OpenAIApiPlugin
+
+            bridge = OpenAIApiPlugin.get_bridge(req_id)
+            if bridge is not None:
+                await bridge.push_stage("synthesizing")
+
         caller_audio = ctx.get("audio_params") if isinstance(ctx.get("audio_params"), dict) else {}
         tts_tagged = ctx.get("tts_tagged_text")
         audio_obj, tts_err, summary = await self.synthesize_text(

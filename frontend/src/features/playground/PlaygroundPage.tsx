@@ -29,7 +29,7 @@ import {
 } from '../../api/client';
 import { ExamRunner } from '../../components/exam/ExamRunner';
 import { ExamResultCard } from '../../components/exam/ExamResultCard';
-import { MarkdownContent } from '../../components/MarkdownContent';
+import { MarkdownContent, buildPhraseKey } from '../../components/MarkdownContent';
 import type { ExamResult, ProgressionApiResponse } from '../../components/exam/types';
 import { AudioBubblePlayer } from './AudioBubblePlayer';
 import { NewChatModal, type ExposedModel } from './NewChatModal';
@@ -42,6 +42,7 @@ import { useI18n } from '../../i18n';
 import {
   type ChatAudioPayload,
   type ChatMsg,
+  audioPayloadToBlobUrl,
   formatMessageTimestamp,
   parseOpenAISseLine,
 } from './chatUtils';
@@ -107,6 +108,8 @@ export const PlaygroundPage: React.FC = () => {
   );
   const [revealedTsKey, setRevealedTsKey] = useState<string | null>(null);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [activePhraseKey, setActivePhraseKey] = useState<string | null>(null);
+  const [activePhraseState, setActivePhraseState] = useState<'loading' | 'playing' | null>(null);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
 
   const [trace, setTrace] = useState<RunTrace | null>(null);
@@ -133,6 +136,9 @@ export const PlaygroundPage: React.FC = () => {
   const tsTimerRef = useRef<number | null>(null);
   const recordingCancelledRef = useRef(false);
   const audioFileInputRef = useRef<HTMLInputElement | null>(null);
+  const phraseAudioCacheRef = useRef<Map<string, ChatAudioPayload>>(new Map());
+  const phraseAudioElRef = useRef<HTMLAudioElement | null>(null);
+  const phraseBlobRevokeRef = useRef<(() => void) | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const [recording, setRecording] = useState(false);
@@ -319,6 +325,7 @@ export const PlaygroundPage: React.FC = () => {
           id: m.id,
           role: m.role,
           content: m.content,
+          annotatedContent: (m.metadata_json?.annotated_content as string | undefined) || null,
           runId: m.run_id || undefined,
           createdAt: m.created_at || null,
           examResult: (m.metadata_json?.exam_result as ExamResult | undefined) || null,
@@ -635,6 +642,7 @@ export const PlaygroundPage: React.FC = () => {
         const decoder = new TextDecoder();
         let buffer = '';
         let acc = '';
+        let finalAnnotatedContent: string | null = null;
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
@@ -659,6 +667,7 @@ export const PlaygroundPage: React.FC = () => {
                 {
                   role: 'assistant',
                   content: acc,
+                  annotatedContent: finalAnnotatedContent,
                   runId,
                   createdAt: new Date().toISOString(),
                   audio: finalAssistantAudio,
@@ -669,16 +678,20 @@ export const PlaygroundPage: React.FC = () => {
             if (parsed.delta) {
               acc += parsed.delta;
             }
+            if (parsed.annotatedContent) {
+              finalAnnotatedContent = parsed.annotatedContent;
+            }
             if (parsed.audio) {
               finalAssistantAudio = parsed.audio;
               setLiveStage(null);
             }
-            if (parsed.delta || parsed.audio) {
+            if (parsed.delta || parsed.audio || parsed.annotatedContent) {
               setMessages([
                 ...currentHistory,
                 {
                   role: 'assistant',
                   content: acc,
+                  annotatedContent: finalAnnotatedContent,
                   runId,
                   createdAt: new Date().toISOString(),
                   audio: finalAssistantAudio,
@@ -755,6 +768,84 @@ export const PlaygroundPage: React.FC = () => {
       setSending(false);
     }
   };
+
+  const stopPhrasePlayback = useCallback(() => {
+    if (phraseAudioElRef.current) {
+      try {
+        phraseAudioElRef.current.pause();
+        phraseAudioElRef.current.src = '';
+      } catch {
+        // ignore audio cleanup error
+      }
+      phraseAudioElRef.current = null;
+    }
+    if (phraseBlobRevokeRef.current) {
+      phraseBlobRevokeRef.current();
+      phraseBlobRevokeRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => stopPhrasePlayback(), [stopPhrasePlayback]);
+
+  const handleSpeakPhrase = useCallback(
+    async (text: string, lang: string) => {
+      if (!activeSessionId || !text.trim()) return;
+      const pKey = buildPhraseKey(lang, text);
+      stopPhrasePlayback();
+
+      const playPayload = (audio: ChatAudioPayload) => {
+        const blobInfo = audioPayloadToBlobUrl(audio);
+        if (!blobInfo) {
+          setActivePhraseKey(null);
+          setActivePhraseState(null);
+          return;
+        }
+        phraseBlobRevokeRef.current = blobInfo.revoke;
+        const el = new Audio(blobInfo.url);
+        phraseAudioElRef.current = el;
+        setActivePhraseKey(pKey);
+        setActivePhraseState('playing');
+        const clear = () => {
+          setActivePhraseKey((cur) => (cur === pKey ? null : cur));
+          setActivePhraseState((cur) => (cur === 'playing' ? null : cur));
+          if (phraseBlobRevokeRef.current === blobInfo.revoke) {
+            blobInfo.revoke();
+            phraseBlobRevokeRef.current = null;
+          }
+        };
+        el.onended = clear;
+        el.onerror = clear;
+        el.play().catch(clear);
+      };
+
+      const cached = phraseAudioCacheRef.current.get(pKey);
+      if (cached?.data) {
+        playPayload(cached);
+        return;
+      }
+
+      setActivePhraseKey(pKey);
+      setActivePhraseState('loading');
+      try {
+        const res = await api.post<{ audio: ChatAudioPayload }>(
+          `/api/v1/chat-sessions/${activeSessionId}/speak-phrase`,
+          { text, lang },
+        );
+        const audio = res.data?.audio;
+        if (audio?.data) {
+          phraseAudioCacheRef.current.set(pKey, audio);
+          playPayload(audio);
+        } else {
+          setActivePhraseKey(null);
+          setActivePhraseState(null);
+        }
+      } catch {
+        setActivePhraseKey(null);
+        setActivePhraseState(null);
+      }
+    },
+    [activeSessionId, stopPhrasePlayback],
+  );
 
   const handleSpeakMessage = async (msgId: string) => {
     if (!activeSessionId || speakingMsgId) return;
@@ -1278,7 +1369,13 @@ export const PlaygroundPage: React.FC = () => {
                         {m.role === 'assistant' ? (
                           <div className="space-y-2.5">
                             {m.content ? (
-                              <MarkdownContent content={m.content} />
+                              <MarkdownContent
+                                content={m.annotatedContent || m.content}
+                                onSpeakPhrase={activeModelHasTts ? handleSpeakPhrase : undefined}
+                                activePhraseKey={activePhraseKey}
+                                activePhraseState={activePhraseState}
+                                pronounceHint={t('chat.tapToPronounce')}
+                              />
                             ) : sending && isLastMsg ? (
                               <span className="inline-flex items-center gap-2 text-xs font-medium text-[#7A746B]">
                                 <span className="w-2 h-2 rounded-full bg-[#F7945E] animate-pulse" />
@@ -1305,23 +1402,40 @@ export const PlaygroundPage: React.FC = () => {
                             )}
                             {activeModelHasTts && !m.audio?.data && m.id && m.content && !sending && (
                               <div className="flex justify-end pt-0.5">
-                                <button
-                                  type="button"
-                                  disabled={speakingMsgId !== null}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (m.id) void handleSpeakMessage(m.id);
-                                  }}
-                                  title={t('chat.listenReply')}
-                                  className="inline-flex items-center gap-1 rounded-full border border-[#EAE4DA] bg-[#FAF8F4] hover:border-[#F7945E] hover:text-[#C85F28] px-2.5 py-1 text-[11px] font-medium text-[#6E6A63] transition-colors disabled:opacity-50"
-                                >
-                                  {speakingMsgId === m.id ? (
-                                    <Loader2 className="w-3 h-3 animate-spin text-[#E57A42]" />
-                                  ) : (
-                                    <Volume2 className="w-3 h-3" />
-                                  )}
-                                  {t('chat.listenReply')}
-                                </button>
+                                {(() => {
+                                  const isThisSpeaking = speakingMsgId === m.id;
+                                  const isOtherSpeaking = speakingMsgId !== null && !isThisSpeaking;
+                                  return (
+                                    <button
+                                      type="button"
+                                      disabled={speakingMsgId !== null}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        if (m.id) void handleSpeakMessage(m.id);
+                                      }}
+                                      title={isThisSpeaking ? t('chat.stageSynthesizing') : t('chat.listenReply')}
+                                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                                        isThisSpeaking
+                                          ? 'border-[#F7945E] bg-[#FFF4ED] text-[#C85F28] cursor-wait shadow-sm'
+                                          : isOtherSpeaking
+                                          ? 'border-[#EAE4DA] bg-[#FAF8F4] text-[#6E6A63] opacity-40 cursor-not-allowed'
+                                          : 'border-[#EAE4DA] bg-[#FAF8F4] hover:border-[#F7945E] hover:text-[#C85F28] text-[#6E6A63]'
+                                      }`}
+                                    >
+                                      {isThisSpeaking ? (
+                                        <>
+                                          <Loader2 className="w-3 h-3 animate-spin text-[#E57A42]" />
+                                          <span>{t('chat.stageSynthesizing')}</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Volume2 className="w-3 h-3" />
+                                          <span>{t('chat.listenReply')}</span>
+                                        </>
+                                      )}
+                                    </button>
+                                  );
+                                })()}
                               </div>
                             )}
                           </div>

@@ -437,3 +437,191 @@ async def tag_text_hybrid(
         logger.warning("Language tagger LLM failed (%s); falling back to local Stage A.", exc)
 
     return local_tagged, f"local-fallback({','.join(sorted(detected))})"
+
+
+_TARGET_COL_KEYWORDS: dict[str, set[str]] = {
+    "es": {"hiszpański", "hiszpanski", "español", "espanol", "spanish", "zwrot", "zwroty", "przykład", "przyklad", "zdanie", "forma", "wyrażenie", "wyrazenie", "słowo", "slowo", "czasownik", "example", "phrase", "word", "expression", "dialogue", "dialog"},
+    "en": {"angielski", "english", "inglés", "ingles", "example", "phrase", "word"},
+    "de": {"niemiecki", "deutsch", "german", "alemán", "aleman"},
+    "fr": {"francuski", "français", "francais", "french", "francés", "frances"},
+    "it": {"włoski", "wloski", "italiano", "italian"},
+    "pt": {"portugalski", "português", "portugues", "portuguese"},
+}
+_SKIP_COL_KEYWORDS = {
+    "wymowa", "pronunciation", "pronunciación", "pronunciacion",
+    "polski", "polish", "polaco",
+    "tłumaczenie", "tlumaczenie", "translation", "traducción", "traduccion",
+    "znaczenie", "meaning", "significado",
+    "uwaga", "uwagi", "note", "notes", "nota", "kiedy", "when", "użycie", "uzycie", "litera", "letter", "zaimek", "osoba", "person",
+}
+_BRACKET_PHONETIC_RE = re.compile(r"^\s*\[[^\]]+\]\s*$")
+_HAS_LETTERS_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿĄĆĘŁŃÓŚŹŻąćęłńóśźżА-Яа-яЁё]")
+
+
+def _classify_table_column(header: str, target_langs: Sequence[str], primary_lang: str) -> Optional[str]:
+    """Return target lang code if table column header clearly denotes a target-language column, 'skip' for native/phonetic columns, or None."""
+    low = strip_markdown_for_speech(header).strip().lower()
+    if not low:
+        return None
+    words = set(_WORD_RE.findall(low))
+    # Explicit primary-language or pronunciation/translation/note columns must never be tagged as target language
+    if primary_lang == "pl" and ("polski" in words or "polsku" in words):
+        return "skip"
+    if primary_lang == "en" and "english" in words:
+        return "skip"
+    if words & _SKIP_COL_KEYWORDS:
+        return "skip"
+    for lang in target_langs:
+        kws = _TARGET_COL_KEYWORDS.get(lang, set())
+        if words & kws:
+            return lang
+    return None
+
+
+def _wrap_preserving_inline_md(token: str, lang: str) -> str:
+    """Wrap a Markdown inline span in <lang>...</lang> cleanly while preserving outer **bold** / *italic* markers."""
+    s = token.strip()
+    if not s or _VALID_TAG_RE.search(s):
+        return token
+    lead = token[: len(token) - len(token.lstrip())]
+    trail = token[len(token.rstrip()) :]
+    for marker in ("***", "**", "__", "*"):
+        if s.startswith(marker) and s.endswith(marker) and len(s) > len(marker) * 2:
+            inner = s[len(marker) : -len(marker)]
+            return f"{lead}{marker}<{lang}>{inner}</{lang}>{marker}{trail}"
+    return f"{lead}<{lang}>{s}</{lang}>{trail}"
+
+
+def annotate_markdown_target_spans(
+    raw_markdown: str,
+    *,
+    primary_lang: str = "pl",
+    secondary_langs: Iterable[str] = (),
+) -> str:
+    """Wrap detected target-language words/phrases/cells in <lang>...</lang> while preserving 100% of Markdown formatting.
+
+    Runs locally in <3 ms (zero LLM calls). Never touches fenced code blocks, phonetic [brackets],
+    or primary-language explanation columns.
+    """
+    if not raw_markdown or not raw_markdown.strip():
+        return raw_markdown or ""
+    if _VALID_TAG_RE.search(raw_markdown):
+        return raw_markdown
+
+    base = normalize_lang_code(primary_lang) or "en"
+    targets: List[str] = []
+    for s in secondary_langs:
+        c = normalize_lang_code(s)
+        if c and c != base and c not in targets:
+            targets.append(c)
+    if not targets:
+        return raw_markdown
+
+    cands = [base, *targets]
+    target_set = set(targets)
+    lines = raw_markdown.replace("\r\n", "\n").split("\n")
+    out_lines: List[str] = []
+    in_code_fence = False
+    active_table_cols: Optional[List[Optional[str]]] = None
+
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            in_code_fence = not in_code_fence
+            active_table_cols = None
+            out_lines.append(line)
+            continue
+        if in_code_fence or not stripped:
+            if not stripped:
+                active_table_cols = None
+            out_lines.append(line)
+            continue
+
+        # Horizontal rule or table separator
+        if _TABLE_SEP_LINE_RE.match(stripped) or re.match(r"^(-{3,}|\*{3,}|_{3,})$", stripped):
+            out_lines.append(line)
+            continue
+
+        # Markdown table header / data rows
+        if "|" in stripped:
+            if idx + 1 < len(lines) and _TABLE_SEP_LINE_RE.match(lines[idx + 1].strip()):
+                headers = [c.strip() for c in stripped.strip("|").split("|")]
+                active_table_cols = [_classify_table_column(h, targets, base) for h in headers]
+                out_lines.append(line)
+                continue
+
+            if active_table_cols is not None:
+                has_leading = stripped.startswith("|")
+                has_trailing = stripped.endswith("|")
+                cells = [c.strip() for c in stripped.strip("|").split("|")]
+                new_cells: List[str] = []
+                for c_idx, cell in enumerate(cells):
+                    col_role = active_table_cols[c_idx] if c_idx < len(active_table_cols) else None
+                    plain = strip_markdown_for_speech(cell).strip()
+                    if (
+                        not plain
+                        or col_role == "skip"
+                        or _BRACKET_PHONETIC_RE.match(cell)
+                        or not _HAS_LETTERS_RE.search(plain)
+                        or len(plain) <= 1
+                    ):
+                        new_cells.append(cell)
+                        continue
+                    if col_role in target_set:
+                        # Double-check the cell isn't clearly primary language (e.g. Polish note inside example col)
+                        det_lang, margin = _score_span(plain, cands, fallback=col_role)
+                        if det_lang == base and margin >= 2.0:
+                            new_cells.append(cell)
+                        else:
+                            new_cells.append(_wrap_preserving_inline_md(cell, col_role))
+                    else:
+                        det_lang, margin = _score_span(plain, cands, fallback=base)
+                        if det_lang in target_set and margin >= 1.0:
+                            new_cells.append(_wrap_preserving_inline_md(cell, det_lang))
+                        else:
+                            new_cells.append(cell)
+                joined = " | ".join(new_cells)
+                prefix = "| " if has_leading else ""
+                suffix = " |" if has_trailing else ""
+                out_lines.append(f"{prefix}{joined}{suffix}")
+                continue
+        else:
+            active_table_cols = None
+
+        # Headings: leave heading titles clean (avoid cluttering section headers)
+        if re.match(r"^#{1,4}\s+", stripped):
+            out_lines.append(line)
+            continue
+
+        # Non-table lines: annotate visual cues (**bold**, *italic*, quoted spans) that score as target language
+        parts = _VISUAL_SPAN_RE.split(line)
+        changed = False
+        rebuilt: List[str] = []
+        for part in parts:
+            if not part:
+                continue
+            if _VISUAL_SPAN_RE.fullmatch(part):
+                plain = strip_markdown_for_speech(part).strip("„”«»\"' ").strip()
+                if plain and len(plain) > 1 and not _BRACKET_PHONETIC_RE.match(plain) and _HAS_LETTERS_RE.search(plain):
+                    det_lang, margin = _score_span(plain, cands, fallback=base)
+                    if det_lang in target_set and margin >= 0.8:
+                        rebuilt.append(_wrap_preserving_inline_md(part, det_lang))
+                        changed = True
+                        continue
+            rebuilt.append(part)
+
+        # If no visual cue matched, check if a plain dialogue/example line itself is clearly in the target language
+        if not changed:
+            m_prefix = re.match(r"^(\s*(?:[-*•–—]|\d+[.)])\s+|\s*[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{1,18}:\s+)(.+)$", line)
+            if m_prefix:
+                lead_p, body_p = m_prefix.group(1), m_prefix.group(2)
+                plain_body = strip_markdown_for_speech(body_p).strip()
+                if plain_body and len(plain_body) > 2 and _HAS_LETTERS_RE.search(plain_body):
+                    det_lang, margin = _score_span(plain_body, cands, fallback=base)
+                    if det_lang in target_set and margin >= 1.5:
+                        out_lines.append(f"{lead_p}<{det_lang}>{body_p}</{det_lang}>")
+                        continue
+
+        out_lines.append("".join(rebuilt))
+
+    return "\n".join(out_lines)

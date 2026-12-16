@@ -263,3 +263,48 @@ def test_on_demand_speak_runs_pipeline_language_tagger(client, monkeypatch):
     assert "<es>casa</es>" in tts_inputs[0]
     assert "###" not in tts_inputs[0]
     assert "**" not in tts_inputs[0]
+
+    # 3. Saved metadata_json includes annotated_content with clickable <es> span while content stays pure Markdown!
+    assert "<es>casa</es>" in (asst.get("metadata_json") or {}).get("annotated_content", "")
+
+    # 4. On-demand /speak-phrase -> wraps phrase in <es>...</es>, synthesizes, and caches repeat taps
+    p1 = client.post(
+        f"/api/v1/chat-sessions/{sess['id']}/speak-phrase",
+        json={"text": "Buenos días", "lang": "es"},
+    )
+    assert p1.status_code == 200, p1.text
+    assert p1.json()["cached"] is False
+    assert tts_inputs[-1] == "<es>Buenos días</es>"
+    assert len(tts_inputs) == 2
+
+    p2 = client.post(
+        f"/api/v1/chat-sessions/{sess['id']}/speak-phrase",
+        json={"text": "Buenos días", "lang": "es"},
+    )
+    assert p2.status_code == 200
+    assert p2.json()["cached"] is True
+    assert len(tts_inputs) == 2  # served from cache!
+
+
+def test_annotate_markdown_target_spans_tables_and_dialogues():
+    from app.plugins.utilities.language_guard.tagger import annotate_markdown_target_spans
+
+    md = (
+        "### Powitania\n\n"
+        "| Hiszpański | Wymowa | Polski |\n"
+        "|---|---|---|\n"
+        "| **¡Hola!** | [ola] | Cześć! |\n"
+        "| **Buenos días** | [buenos dias] | Dzień dobry |\n\n"
+        "1. **Hola, ¿cómo estás?**\n"
+        "Cześć, jak się masz?\n"
+    )
+    annotated = annotate_markdown_target_spans(md, primary_lang="pl", secondary_langs=["es"])
+    # Preserves Markdown table structure & headings
+    assert "### Powitania" in annotated
+    assert "| **<es>¡Hola!</es>** | [ola] | Cześć! |" in annotated
+    assert "| **<es>Buenos días</es>** | [buenos dias] | Dzień dobry |" in annotated
+    assert "1. **<es>Hola, ¿cómo estás?</es>**" in annotated
+    # Never tags Polish explanation or phonetic brackets
+    assert "<es>[ola]</es>" not in annotated
+    assert "<es>Cześć!</es>" not in annotated
+    assert "<es>Cześć, jak się masz?</es>" not in annotated

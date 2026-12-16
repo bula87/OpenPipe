@@ -61,7 +61,8 @@ _STAGE_BY_NODE_TYPE: Dict[str, str] = {
     "intent_extractor": "preparing",
     "query_rewriter": "preparing",
     "universal_llm": "thinking",
-    "universal_tts": "synthesizing",
+    # Note: universal_tts emits "synthesizing" itself only when TTS actually runs
+    # (after LLM streaming finishes, and never when TTS is skipped in manual mode).
 }
 _POST_LLM_PORTS = {"updater_input", "update_input"}
 

@@ -612,6 +612,10 @@ async def execute_chat_completions(
                 metadata_json = dict(metadata_json or {})
                 metadata_json["audio"] = bridge.output_audio
 
+            if isinstance(bridge.annotated_content, str) and bridge.annotated_content.strip():
+                metadata_json = dict(metadata_json or {})
+                metadata_json["annotated_content"] = bridge.annotated_content
+
             async with AsyncSessionLocal() as save_db:
                 sess_row = (
                     await save_db.execute(select(ChatSession).where(ChatSession.id == persisted_session_id))
@@ -735,6 +739,15 @@ async def execute_chat_completions(
                             "choices": [{"index": 0, "delta": delta_obj, "finish_reason": None}],
                         }
                         yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+
+                    if event.annotated_content and bridge.emit_web_events:
+                        ann_ev = {
+                            "openpipe_event": {
+                                "type": "annotated_content",
+                                "content": event.annotated_content,
+                            }
+                        }
+                        yield f"data: {json.dumps(ann_ev, ensure_ascii=False)}\n\n"
 
                     if event.audio:
                         audio_delta_obj: Dict[str, Any] = {"audio": event.audio}
