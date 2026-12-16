@@ -1160,7 +1160,6 @@ class ProgressionPlugin(BasePlugin):
 
     async def _execute_update(self, config: dict, msg: PipelineMessage) -> None:
         ctx = dict(msg.context or {})
-        req_id = str(ctx.get("request_id") or "")
         pid = str(ctx.get("pipeline_id") or config.get("pipeline_id") or "default")
         sid = str(ctx.get("session_id") or msg.session_id or "default")
         assistant_text = extract_text_data(msg).strip()
