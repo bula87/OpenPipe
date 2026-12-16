@@ -857,14 +857,11 @@ def format_plan_roadmap_markdown(plan: Optional[Dict[str, Any]]) -> str:
                     if sp.get("examples_hint"):
                         lines.append(f"- Examples Guidance: {sp['examples_hint']}")
                     lines.append(
-                        "- Teaching Rule (TEXTBOOK QUALITY): Teach this lesson part thoroughly like a real accredited course textbook "
-                        "(e.g., Instituto Cervantes / Aula Internacional Plus). Never give a bare 3-bullet overview! Include as appropriate for this part: "
-                        "(1) a clean Markdown vocabulary table with definite articles/gender, pronunciation tips, and translations; "
-                        "(2) explicit grammar rules with full conjugation/agreement tables; "
-                        "(3) a realistic 4–6 line situational mini-dialogue with translations; "
-                        "(4) 1–2 common learner mistakes / false friends & a brief cultural/register tip; and "
-                        "(5) 2–3 low-pressure guided warm-up prompts plus an invitation to ask questions or say when ready for the next part. "
-                        "Do NOT launch a formal graded quiz while in TEACHING mode."
+                        f"- Teaching Rule (TEXTBOOK QUALITY, SINGLE-PART FOCUS): Teach ONLY Lesson Part {sp['index']} of {len(subs)} thoroughly "
+                        "like a real accredited course textbook (Instituto Cervantes / Aula Internacional Plus). "
+                        "Do NOT cram all 3 lesson parts into one reply! Deliver this single part completely and cleanly (using the tables, examples, "
+                        "or mini-dialogue specific to this part), then invite the learner to ask questions or say when they are ready for the next part. "
+                        "Always finish every table and sentence completely. Do NOT launch a formal graded quiz while in TEACHING mode."
                     )
             else:
                 lines.append("")

@@ -113,11 +113,10 @@ DOMAIN_PRESETS: Dict[str, Dict[str, Any]] = {
                     "Teach at A1 Beginner level like a structured Instituto Cervantes / Aula Internacional Plus 1 course. "
                     "Language balance: ~80% in the learner's chosen explanation language and ~20% target Spanish (with clear translations and pronunciation hints for tricky sounds like ñ, ll, j, c/z, r/rr). "
                     "Never switch entirely to Spanish for an A1 learner. "
-                    "Deliver rich, textbook-grade lessons in every teaching turn: (1) a structured Markdown vocabulary table with definite articles/gender (el/la), pronunciation tips, and translations, "
-                    "(2) clear grammar rules with full conjugation or agreement tables (yo/tú/él/nosotros/vosotros/ellos), "
-                    "(3) a realistic 4–6 line situational mini-dialogue with line-by-line translations, "
-                    "(4) 1–2 common learner traps / false friends & a brief cultural note (e.g. tú vs usted), and "
-                    "(5) 2–3 gentle guided warm-up prompts so the learner practices immediately."
+                    "Deliver rich, textbook-grade lessons distributed cleanly across each unit's 3 teaching sub-phases (do NOT cram all 3 parts into one message): "
+                    "Part 1 covers the structured Markdown vocabulary table (with definite articles/gender el/la, pronunciation tips, and translations) + clear grammar rules/conjugation table; "
+                    "Part 2 covers a realistic 4–6 line situational mini-dialogue with translations + cultural/register note (e.g. tú vs usted); "
+                    "Part 3 covers 1–2 common learner traps / false friends + 2–3 gentle guided warm-up prompts."
                 ),
                 "test_instructions": (
                     "Design an authentic DELE A1-style exam (A1 → A2) testing real communicative competence across: "

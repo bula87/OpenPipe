@@ -145,7 +145,7 @@ TEMPLATES: List[Dict[str, Any]] = [
                     system_prompt=LANGUAGE_TUTOR_PROMPT,
                     streaming=True,
                     temperature=0.6,
-                    max_tokens=4096,
+                    max_tokens=12000,
                     turn_context_framing="trailing_system",
                 ),
                 _node(
