@@ -328,6 +328,9 @@ export const PlaygroundPage: React.FC = () => {
           role: m.role,
           content: m.content,
           annotatedContent: (m.metadata_json?.annotated_content as string | undefined) || null,
+          quickReplies: Array.isArray(m.metadata_json?.quick_replies)
+            ? (m.metadata_json?.quick_replies as string[])
+            : null,
           runId: m.run_id || undefined,
           createdAt: m.created_at || null,
           examResult: (m.metadata_json?.exam_result as ExamResult | undefined) || null,
@@ -604,6 +607,8 @@ export const PlaygroundPage: React.FC = () => {
 
     let finalAssistantText = '';
     let finalAssistantAudio: ChatAudioPayload | null = null;
+    let finalAnnotatedContent: string | null = null;
+    let finalQuickReplies: string[] | null = null;
     let runId = '';
     let currentHistory = visibleHistory;
 
@@ -644,7 +649,6 @@ export const PlaygroundPage: React.FC = () => {
         const decoder = new TextDecoder();
         let buffer = '';
         let acc = '';
-        let finalAnnotatedContent: string | null = null;
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
@@ -670,6 +674,7 @@ export const PlaygroundPage: React.FC = () => {
                   role: 'assistant',
                   content: acc,
                   annotatedContent: finalAnnotatedContent,
+                  quickReplies: finalQuickReplies,
                   runId,
                   createdAt: new Date().toISOString(),
                   audio: finalAssistantAudio,
@@ -683,17 +688,21 @@ export const PlaygroundPage: React.FC = () => {
             if (parsed.annotatedContent) {
               finalAnnotatedContent = parsed.annotatedContent;
             }
+            if (parsed.quickReplies) {
+              finalQuickReplies = parsed.quickReplies;
+            }
             if (parsed.audio) {
               finalAssistantAudio = parsed.audio;
               setLiveStage(null);
             }
-            if (parsed.delta || parsed.audio || parsed.annotatedContent) {
+            if (parsed.delta || parsed.audio || parsed.annotatedContent || parsed.quickReplies) {
               setMessages([
                 ...currentHistory,
                 {
                   role: 'assistant',
                   content: acc,
                   annotatedContent: finalAnnotatedContent,
+                  quickReplies: finalQuickReplies,
                   runId,
                   createdAt: new Date().toISOString(),
                   audio: finalAssistantAudio,
@@ -740,6 +749,8 @@ export const PlaygroundPage: React.FC = () => {
           {
             role: 'assistant',
             content: finalAssistantText,
+            annotatedContent: finalAnnotatedContent,
+            quickReplies: finalQuickReplies,
             runId,
             createdAt: new Date().toISOString(),
             examResult: gradedExamResult,
@@ -1509,7 +1520,7 @@ export const PlaygroundPage: React.FC = () => {
 
                     {m.role === 'assistant' && isLastMsg && !sending && !serverGenerating && !quizLive && m.content && (() => {
                       const chips = buildContextualQuickReplies({
-                        latestAssistantContent: m.content,
+                        llmQuickReplies: m.quickReplies,
                         userSettings,
                         progression,
                         uiLocale: locale,

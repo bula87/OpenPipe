@@ -30,6 +30,10 @@
         "streaming": {
           "title": "Włącz strumieniowanie tokenów"
         },
+        "enable_quick_replies": {
+          "title": "Propozycje szybkich odpowiedzi (czat)",
+          "description": "W czacie Studio instruuje LLM, aby oznaczał pytania na końcu wiadomości klikalnymi propozycjami odpowiedzi do edycji (ignorowane dla zewnętrznego API)."
+        },
         "temperature": {
           "title": "Temperatura"
         },

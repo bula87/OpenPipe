@@ -13,6 +13,7 @@ export interface ChatMsg {
   role: 'user' | 'assistant';
   content: string;
   annotatedContent?: string | null;
+  quickReplies?: string[] | null;
   runId?: string;
   createdAt?: string | null;
   examResult?: ExamResult | null;
@@ -136,6 +137,7 @@ export interface ParsedSseEvent {
   stage?: string;
   userTranscript?: { text: string; language?: string };
   annotatedContent?: string;
+  quickReplies?: string[];
   done?: boolean;
 }
 
@@ -161,6 +163,14 @@ export function parseOpenAISseLine(line: string): ParsedSseEvent {
       }
       if (ev.type === 'annotated_content' && typeof ev.content === 'string' && ev.content.trim()) {
         return { annotatedContent: ev.content };
+      }
+      if (ev.type === 'quick_replies' && Array.isArray(ev.items)) {
+        const items = ev.items
+          .map((x: unknown) => (typeof x === 'string' ? x.trim() : ''))
+          .filter(Boolean);
+        if (items.length > 0) {
+          return { quickReplies: items };
+        }
       }
       return {};
     }

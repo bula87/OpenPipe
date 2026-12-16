@@ -30,6 +30,10 @@
         "streaming": {
           "title": "Activar streaming de tokens"
         },
+        "enable_quick_replies": {
+          "title": "Sugerir respuestas rápidas (chat)",
+          "description": "En el chat de Studio, indica al LLM que marque las preguntas finales con chips editables de respuesta rápida (ignorado en llamadas API externas)."
+        },
         "temperature": {
           "title": "Temperatura"
         },

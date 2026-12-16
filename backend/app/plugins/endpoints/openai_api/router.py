@@ -616,6 +616,10 @@ async def execute_chat_completions(
                 metadata_json = dict(metadata_json or {})
                 metadata_json["annotated_content"] = bridge.annotated_content
 
+            if isinstance(bridge.quick_replies, list) and bridge.quick_replies:
+                metadata_json = dict(metadata_json or {})
+                metadata_json["quick_replies"] = bridge.quick_replies
+
             async with AsyncSessionLocal() as save_db:
                 sess_row = (
                     await save_db.execute(select(ChatSession).where(ChatSession.id == persisted_session_id))
@@ -748,6 +752,15 @@ async def execute_chat_completions(
                             }
                         }
                         yield f"data: {json.dumps(ann_ev, ensure_ascii=False)}\n\n"
+
+                    if event.quick_replies and bridge.emit_web_events:
+                        qr_ev = {
+                            "openpipe_event": {
+                                "type": "quick_replies",
+                                "items": event.quick_replies,
+                            }
+                        }
+                        yield f"data: {json.dumps(qr_ev, ensure_ascii=False)}\n\n"
 
                     if event.audio:
                         audio_delta_obj: Dict[str, Any] = {"audio": event.audio}

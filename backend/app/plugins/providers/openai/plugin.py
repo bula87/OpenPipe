@@ -14,6 +14,11 @@ import httpx
 
 from app.core.llm_prompt import SYSTEM_PROMPT_PRESETS, compile_messages
 from app.core.protocol import PayloadFormat, PipelineMessage, StreamType
+from app.core.quick_replies import (
+    QUICK_REPLIES_SYSTEM_INSTRUCTION,
+    QuickReplyStreamFilter,
+    extract_quick_replies,
+)
 from app.core.security import decrypt_secret, validate_outbound_url
 from app.core.trace import get_current_trace
 from app.engine.concurrency import provider_gate
@@ -239,6 +244,12 @@ class OpenAIPlugin(BasePlugin):
                             "title": "Enable Token Streaming",
                             "default": True,
                         },
+                        "enable_quick_replies": {
+                            "type": "boolean",
+                            "title": "Suggest Quick-Reply Chips (Chat UI)",
+                            "default": True,
+                            "description": "In Studio Chat, instructs the LLM to tag closing questions with clickable fill-to-edit reply chips (ignored for external API calls).",
+                        },
                         "temperature": {
                             "type": "number",
                             "title": "Temperature",
@@ -330,6 +341,26 @@ class OpenAIPlugin(BasePlugin):
             turn_context_framing=str(config.get("turn_context_framing") or "trailing_system"),
         )
 
+        msg_ctx = message.context or {}
+        caller_params = msg_ctx.get("caller_params") if msg_ctx.get("allow_caller_params") else {}
+        is_json_mode = (
+            config.get("response_format_mode") == "json_object"
+            or (isinstance(caller_params, dict) and isinstance(caller_params.get("response_format"), dict))
+        )
+        want_quick_replies = (
+            bool(config.get("enable_quick_replies", True))
+            and str(msg_ctx.get("client_mode") or "") == "web_ui"
+            and not is_json_mode
+        )
+        if want_quick_replies and messages:
+            if len(messages) >= 2 and messages[-2].get("role") == "system" and isinstance(messages[-2].get("content"), str):
+                messages[-2] = {
+                    **messages[-2],
+                    "content": f"{messages[-2]['content'].rstrip()}\n\n{QUICK_REPLIES_SYSTEM_INSTRUCTION}",
+                }
+            else:
+                messages.insert(len(messages) - 1, {"role": "system", "content": QUICK_REPLIES_SYSTEM_INSTRUCTION})
+
         # Build ordered candidate provider configs: [primary, optional failover]
         candidates: List[Dict[str, Any]] = [config]
         fo_cfg = config.get("_failover_provider_config")
@@ -343,8 +374,20 @@ class OpenAIPlugin(BasePlugin):
 
         streaming_enabled = bool(config.get("streaming", True))
         if streaming_enabled:
-            return await self._execute_streaming_with_failover(candidates, messages, message, config.get("node_id", "universal_llm"))
-        return await self._execute_batch_with_failover(candidates, messages, message, config.get("node_id", "universal_llm"))
+            return await self._execute_streaming_with_failover(
+                candidates,
+                messages,
+                message,
+                config.get("node_id", "universal_llm"),
+                extract_replies=want_quick_replies,
+            )
+        return await self._execute_batch_with_failover(
+            candidates,
+            messages,
+            message,
+            config.get("node_id", "universal_llm"),
+            extract_replies=want_quick_replies,
+        )
 
     async def _execute_batch_with_failover(
         self,
@@ -352,6 +395,8 @@ class OpenAIPlugin(BasePlugin):
         messages: List[Dict[str, Any]],
         message: PipelineMessage,
         node_id: str,
+        *,
+        extract_replies: bool = False,
     ) -> PipelineMessage:
         last_err = "Unknown LLM error"
         for idx, cfg in enumerate(candidates):
@@ -389,6 +434,9 @@ class OpenAIPlugin(BasePlugin):
                         content = ""
                         if choices:
                             content = str(((choices[0] or {}).get("message") or {}).get("content") or "")
+                        quick_replies: List[str] = []
+                        if extract_replies and content:
+                            content, quick_replies = extract_quick_replies(content)
                         usage = _extract_usage(body.get("usage"), messages, content)
                         out_ctx = {
                             **(message.context or {}),
@@ -397,6 +445,8 @@ class OpenAIPlugin(BasePlugin):
                             "llm_model_used": model,
                             "trace_summary": f"model={model} tokens={usage.get('total_tokens', 0)}",
                         }
+                        if quick_replies:
+                            out_ctx["quick_replies"] = quick_replies
                         return PipelineMessage(
                             session_id=message.session_id,
                             source_node_id=node_id,
@@ -445,6 +495,8 @@ class OpenAIPlugin(BasePlugin):
         messages: List[Dict[str, Any]],
         message: PipelineMessage,
         node_id: str,
+        *,
+        extract_replies: bool = False,
     ) -> PipelineMessage:
         """Return a StreamType.GENERATOR envelope; handles failover transparently before token #0."""
 
@@ -485,6 +537,7 @@ class OpenAIPlugin(BasePlugin):
                 full_text = ""
                 raw_usage: Any = None
                 failed_retryable = False
+                qr_filter = QuickReplyStreamFilter() if extract_replies else None
 
                 async with provider_gate.slot(provider_key, limit):
                     stream_ctx = None
@@ -558,13 +611,21 @@ class OpenAIPlugin(BasePlugin):
                             if not delta:
                                 continue
                             emitted_any = True
-                            full_text += delta
+                            if qr_filter is not None:
+                                safe_delta = qr_filter.feed(delta)
+                                if not safe_delta:
+                                    continue
+                                full_text += safe_delta
+                                out_delta = safe_delta
+                            else:
+                                full_text += delta
+                                out_delta = delta
                             yield PipelineMessage(
                                 session_id=message.session_id,
                                 source_node_id=node_id,
                                 format=PayloadFormat.TEXT,
                                 stream_type=StreamType.NONE,
-                                data=delta,
+                                data=out_delta,
                                 context={
                                     **(message.context or {}),
                                     "llm_text": full_text,
@@ -608,23 +669,44 @@ class OpenAIPlugin(BasePlugin):
                             )
                         continue
 
+                    quick_replies: List[str] = []
+                    if qr_filter is not None:
+                        tail_text, quick_replies = qr_filter.finish()
+                        if tail_text:
+                            full_text += tail_text
+                            yield PipelineMessage(
+                                session_id=message.session_id,
+                                source_node_id=node_id,
+                                format=PayloadFormat.TEXT,
+                                stream_type=StreamType.NONE,
+                                data=tail_text,
+                                context={
+                                    **(message.context or {}),
+                                    "llm_text": full_text,
+                                    "llm_model_used": model,
+                                },
+                            )
+
                     usage = _extract_usage(raw_usage, messages, full_text)
                     trace = get_current_trace()
                     if trace is not None:
                         trace.usage = usage
-                    # Emit final metadata-only chunk carrying usage & full text
+                    final_ctx: Dict[str, Any] = {
+                        **(message.context or {}),
+                        "llm_text": full_text,
+                        "llm_usage": usage,
+                        "llm_model_used": model,
+                    }
+                    if quick_replies:
+                        final_ctx["quick_replies"] = quick_replies
+                    # Emit final metadata-only chunk carrying usage, clean full text, & optional quick replies
                     yield PipelineMessage(
                         session_id=message.session_id,
                         source_node_id=node_id,
                         format=PayloadFormat.TEXT,
                         stream_type=StreamType.NONE,
                         data="",
-                        context={
-                            **(message.context or {}),
-                            "llm_text": full_text,
-                            "llm_usage": usage,
-                            "llm_model_used": model,
-                        },
+                        context=final_ctx,
                     )
                     return
 

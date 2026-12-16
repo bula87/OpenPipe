@@ -31,6 +31,7 @@ class StreamEvent:
     stage: Optional[str] = None
     user_transcript: Optional[Dict[str, Any]] = None
     annotated_content: Optional[str] = None
+    quick_replies: Optional[List[str]] = None
     done: bool = False
     error: Optional[str] = None
     usage: Optional[Dict[str, Any]] = None
@@ -47,6 +48,7 @@ class RequestBridge:
     collected_parts: List[str] = field(default_factory=list)
     output_audio: Optional[Dict[str, Any]] = None
     annotated_content: Optional[str] = None
+    quick_replies: Optional[List[str]] = None
     stt_result: Optional[Dict[str, Any]] = None
     tts_error: Optional[str] = None
     error_message: Optional[str] = None
@@ -71,6 +73,14 @@ class RequestBridge:
         self.annotated_content = clean
         if self.emit_web_events and not self.completed:
             await self.queue.put(StreamEvent(annotated_content=clean))
+
+    async def push_quick_replies(self, replies: List[str]) -> None:
+        cleaned = [str(r).strip() for r in (replies or []) if str(r).strip()][:4]
+        if not cleaned:
+            return
+        self.quick_replies = cleaned
+        if self.emit_web_events and not self.completed:
+            await self.queue.put(StreamEvent(quick_replies=cleaned))
 
     async def push_stage(self, stage: str) -> None:
         if not self.emit_web_events or self.completed or not stage or stage == self.last_stage:
@@ -479,6 +489,8 @@ class OpenAIApiPlugin(BasePlugin):
                     await bridge.push_delta(f"\n\n---\n\n{exam_md}")
                 if isinstance(last_ctx.get("annotated_markdown"), str) and last_ctx["annotated_markdown"].strip():
                     await bridge.push_annotated_content(last_ctx["annotated_markdown"])
+                if isinstance(last_ctx.get("quick_replies"), list) and last_ctx["quick_replies"]:
+                    await bridge.push_quick_replies(last_ctx["quick_replies"])
                 if isinstance(last_ctx.get("output_audio"), dict):
                     await bridge.push_audio(last_ctx["output_audio"])
                 await bridge.finish(usage=usage if include_usage else None, finish_reason="stop")
@@ -503,6 +515,8 @@ class OpenAIApiPlugin(BasePlugin):
             await bridge.push_delta(text)
         if isinstance(ctx.get("annotated_markdown"), str) and ctx["annotated_markdown"].strip():
             await bridge.push_annotated_content(ctx["annotated_markdown"])
+        if isinstance(ctx.get("quick_replies"), list) and ctx["quick_replies"]:
+            await bridge.push_quick_replies(ctx["quick_replies"])
         output_audio = ctx.get("output_audio")
         if isinstance(output_audio, dict) and output_audio.get("data"):
             await bridge.push_audio(output_audio)
