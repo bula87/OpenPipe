@@ -160,7 +160,7 @@ export const SessionSidebar: React.FC<SessionSidebarProps> = ({
 
         {filtered.map((s) => {
           const isActive = s.id === activeSessionId;
-          const quizLive = isQuizActivePhase(s.progression_phase);
+          const quizLive = s.has_active_quiz ?? isQuizActivePhase(s.progression_phase);
           const isEditing = editingId === s.id;
 
           return (

@@ -57,7 +57,19 @@ export const ExamResultCard: React.FC<{ result: ExamResult }> = ({ result }) => 
               cls: 'bg-[#FFF4ED] border-[#FCCCA9] text-[#C85F28]',
               Icon: Minus,
             }
-          : result.verdict === 'promote'
+          : result.verdict === 'practice_passed'
+            ? {
+                label: 'Practice Passed',
+                cls: 'bg-[#EAF6EF] border-[#BFE3CE] text-[#1F5E3A]',
+                Icon: CheckCircle2,
+              }
+            : result.verdict === 'practice_failed'
+              ? {
+                  label: 'Keep Practicing',
+                  cls: 'bg-[#FFF4ED] border-[#FCCCA9] text-[#C85F28]',
+                  Icon: Minus,
+                }
+              : result.verdict === 'promote'
             ? {
                 label: `Promoted: ${result.previous_stage_id} → ${result.new_stage_id}`,
                 cls: 'bg-[#EAF6EF] border-[#BFE3CE] text-[#1F5E3A]',
@@ -98,7 +110,11 @@ export const ExamResultCard: React.FC<{ result: ExamResult }> = ({ result }) => 
         <div className="flex items-baseline gap-2">
           <span className="text-3xl font-extrabold tracking-tight text-[#1E1D1B]">{result.score}</span>
           <span className="text-xs text-[#7A746B] font-medium">
-            {result.verdict === 'placed' ? '/ 100 (placement)' : `/ 100 (pass: ${result.pass_score}%)`}
+            {result.verdict === 'placed'
+              ? '/ 100 (placement)'
+              : result.type === 'practice_quiz'
+                ? `/ 100 (practice pass: ${result.pass_score}%)`
+                : `/ 100 (pass: ${result.pass_score}%)`}
           </span>
         </div>
 

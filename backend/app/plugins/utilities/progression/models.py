@@ -37,8 +37,11 @@ class ProgressionRecord(Base):
     plan_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True, default=None)
     # Cumulative unlocked achievements across stages (words mastered, verb builders, skills)
     unlocked_achievements_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
-    # Holds full server-side exam payload including answer_key (never leaked to client raw)
+    # Legacy single-exam slot kept in sync with active_tests_json[0] for backward compatibility.
+    # Holds full server-side exam payload including answer_key (never leaked to client raw).
     active_test_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True, default=None)
+    # Multiple concurrent interactive tests/quizzes (gated exams, step checks, practice quizzes).
+    active_tests_json: Mapped[Optional[list]] = mapped_column(JSON, nullable=True, default=None)
     # Latest continuous evaluation or exam verdict summary
     last_evaluation_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True, default=None)
     # Chronological list of transitions & graded exams

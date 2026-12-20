@@ -52,6 +52,34 @@ class StepActionBody(BaseModel):
     step_index: Optional[int] = None
 
 
+_PHASE_SCOPES = {
+    "welcome_test_in_progress": "welcome",
+    "step_test_in_progress": "step",
+    "step_check_in_progress": "step_check",
+    "test_in_progress": "stage",
+}
+
+
+def _client_active_exams(row: ProgressionRecord) -> List[Dict[str, Any]]:
+    """Return sanitized active exams safe for the UI (supports multiple concurrent quizzes)."""
+    raw_tests: List[Dict[str, Any]] = []
+    if isinstance(row.active_tests_json, list):
+        raw_tests = [t for t in row.active_tests_json if isinstance(t, dict) and t.get("questions")]
+    if not raw_tests and isinstance(row.active_test_json, dict) and row.active_test_json.get("questions"):
+        scope = str(row.active_test_json.get("exam_scope") or "stage")
+        # Only expose legacy single-slot exams that are still valid for the session phase.
+        if scope == "practice" or row.phase in _PHASE_SCOPES:
+            raw_tests = [row.active_test_json]
+    cleaned = [sanitize_exam_for_client(t) for t in raw_tests]
+    cleaned = [c for c in cleaned if c is not None]
+    expected_scope = _PHASE_SCOPES.get(row.phase)
+    if expected_scope:
+        cleaned.sort(
+            key=lambda e: 0 if str(e.get("exam_scope") or "stage") == expected_scope else 1
+        )
+    return cleaned
+
+
 async def _find_pipeline_stages(db: AsyncSession, pipeline_id: str) -> List[Dict[str, Any]]:
     pipe = (await db.execute(select(Pipeline).where(Pipeline.id == pipeline_id))).scalar_one_or_none()
     if pipe is None:
@@ -96,6 +124,7 @@ async def get_progression_state(
             "stages": [{"id": s["id"], "label": s["label"], "milestones": s["milestones"]} for s in stages],
         }
 
+    active_exams = _client_active_exams(row)
     idx = find_stage_index(stages, row.current_stage_id) if stages else 0
     cur_stage = stages[idx] if stages else {"id": row.current_stage_id, "label": row.current_stage_id, "milestones": []}
     next_stage = stages[idx + 1] if stages and idx + 1 < len(stages) else None
@@ -125,7 +154,8 @@ async def get_progression_state(
             "cooldown_remaining": row.cooldown_remaining,
             "plan": row.plan_json,
             "unlocked_achievements": list(row.unlocked_achievements_json or []),
-            "active_exam": sanitize_exam_for_client(row.active_test_json),
+            "active_exam": active_exams[0] if active_exams else None,
+            "active_exams": active_exams,
             "last_evaluation": row.last_evaluation_json,
             "assessment_history": list(row.assessment_history_json or []),
             "updated_at": row.updated_at.isoformat() if row.updated_at else None,
@@ -239,7 +269,13 @@ async def step_navigation_action(body: StepActionBody, db: AsyncSession = Depend
             row.plan_json, _ = switch_step_mode(row.plan_json, "teaching")
             if row.phase == "step_check_in_progress":
                 row.phase = "active"
-                row.active_test_json = None
+                remaining = [
+                    t
+                    for t in (row.active_tests_json or [])
+                    if isinstance(t, dict) and str(t.get("exam_scope") or "stage") != "step_check"
+                ]
+                row.active_tests_json = remaining or None
+                row.active_test_json = remaining[0] if remaining else None
         await db.commit()
     return await get_progression_state(pipeline_id=body.pipeline_id, session_key=body.session_key, db=db)
 

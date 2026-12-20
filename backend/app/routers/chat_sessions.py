@@ -71,6 +71,7 @@ def _serialize_session(
         "progression_stage": meta.get("progression_stage"),
         "progression_readiness": meta.get("progression_readiness"),
         "progression_phase": meta.get("progression_phase"),
+        "has_active_quiz": meta.get("has_active_quiz"),
         "is_generating": is_session_generating(row.id),
         "generating_content": get_session_generating_content(row.id),
         "created_at": row.created_at.isoformat() if row.created_at else None,

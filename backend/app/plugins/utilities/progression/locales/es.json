@@ -138,6 +138,12 @@
         "test_pass_score": {
           "title": "Nota mínima del examen de etapa (%)"
         },
+        "allow_practice_quizzes": {
+          "title": "Permitir cuestionarios interactivos / ejercicios a pedido"
+        },
+        "practice_quiz_question_count": {
+          "title": "Preguntas por cuestionario de práctica"
+        },
         "allow_demotion": {
           "title": "Permitir bajar de nivel (descenso)"
         },

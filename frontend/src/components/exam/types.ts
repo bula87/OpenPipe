@@ -36,8 +36,9 @@ export interface ExamQuestion {
 
 export interface ExamPayload {
   exam_id: string;
-  exam_scope?: 'welcome' | 'step' | 'step_check' | 'stage';
+  exam_scope?: 'welcome' | 'step' | 'step_check' | 'stage' | 'practice';
   step_index?: number | null;
+  step_title?: string | null;
   title: string;
   instructions: string;
   target_stage_id: string;
@@ -64,7 +65,15 @@ export interface ExamResult {
   exam_title?: string;
   score: number;
   pass_score: number;
-  verdict: 'promote' | 'stay' | 'demote' | 'placed' | 'step_passed' | 'step_failed';
+  verdict:
+    | 'promote'
+    | 'stay'
+    | 'demote'
+    | 'placed'
+    | 'step_passed'
+    | 'step_failed'
+    | 'practice_passed'
+    | 'practice_failed';
   step_index?: number;
   step_title?: string;
   previous_stage_id: string;
@@ -171,6 +180,7 @@ export interface ProgressionStateData {
   plan?: ProgressionPlan | null;
   unlocked_achievements?: UnlockedAchievementRecord[];
   active_exam: ExamPayload | null;
+  active_exams?: ExamPayload[];
   last_evaluation: Record<string, any> | null;
   assessment_history: Record<string, any>[];
   updated_at?: string | null;
@@ -198,6 +208,83 @@ export function buildExamSubmissionMessage(exam: ExamPayload, answers: ExamAnswe
     exam_id: exam.exam_id,
     answers,
   })}`;
+}
+
+const QUIZ_GATED_PHASES = new Set([
+  'welcome_test_in_progress',
+  'step_test_in_progress',
+  'step_check_in_progress',
+  'test_in_progress',
+]);
+
+function isUsableExam(exam: unknown): exam is ExamPayload {
+  if (!exam || typeof exam !== 'object') return false;
+  const candidate = exam as Partial<ExamPayload>;
+  return Boolean(candidate.exam_id && Array.isArray(candidate.questions));
+}
+
+/**
+ * Return all currently active interactive exams/quizzes.
+ *
+ * New backend payloads provide `active_exams` (multiple concurrent quizzes, including
+ * standalone practice quizzes). Older payloads only have the single `active_exam` slot;
+ * in that case we only expose it while it is valid for the current gated phase or is a
+ * standalone practice quiz, preventing stale post-grading exams from lingering in the UI.
+ */
+export function getActiveExams(progression: ProgressionApiResponse | null | undefined): ExamPayload[] {
+  const state = progression?.state;
+  if (!state) return [];
+  const seen = new Set<string>();
+  const out: ExamPayload[] = [];
+  const push = (exam: unknown) => {
+    if (!isUsableExam(exam)) return;
+    const id = String(exam.exam_id);
+    if (seen.has(id)) return;
+    seen.add(id);
+    out.push(exam);
+  };
+
+  if (Array.isArray(state.active_exams)) {
+    state.active_exams.forEach(push);
+    return out;
+  }
+
+  const legacy = state.active_exam;
+  if (isUsableExam(legacy)) {
+    const scope = legacy.exam_scope || 'stage';
+    if (scope === 'practice' || QUIZ_GATED_PHASES.has(state.phase)) {
+      push(legacy);
+    }
+  }
+  return out;
+}
+
+export function buildExamCancelMessage(exam: Pick<ExamPayload, 'exam_id'>): string {
+  return `Cancel quiz ${exam.exam_id}`;
+}
+
+export function extractSubmittedExamId(userText: string): string | null {
+  const text = userText || '';
+  const idx = text.indexOf(EXAM_SUBMISSION_PREFIX);
+  if (idx < 0) return null;
+  const tail = text.slice(idx + EXAM_SUBMISSION_PREFIX.length).trim();
+  const tryParse = (raw: string): string | null => {
+    try {
+      const parsed = JSON.parse(raw);
+      const examId = typeof parsed?.exam_id === 'string' ? parsed.exam_id.trim() : '';
+      return examId || null;
+    } catch {
+      return null;
+    }
+  };
+  const direct = tryParse(tail);
+  if (direct) return direct;
+  const start = tail.indexOf('{');
+  const end = tail.lastIndexOf('}');
+  if (start >= 0 && end > start) {
+    return tryParse(tail.slice(start, end + 1));
+  }
+  return null;
 }
 
 export function isQuestionAnswered(q: ExamQuestion, val: any): boolean {

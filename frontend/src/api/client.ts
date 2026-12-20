@@ -227,6 +227,7 @@ export interface ChatSessionSummary {
   progression_stage?: string | null;
   progression_readiness?: number | null;
   progression_phase?: string | null;
+  has_active_quiz?: boolean | null;
   is_generating?: boolean;
   generating_content?: string;
   created_at?: string | null;

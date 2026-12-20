@@ -158,10 +158,11 @@ export const SessionSelectionView: React.FC<SessionSelectionViewProps> = ({
             {filteredSessions.map((s) => {
               const isEditing = editingId === s.id;
               const quizActive =
-                s.progression_phase === 'test_in_progress' ||
-                s.progression_phase === 'welcome_test_in_progress' ||
-                s.progression_phase === 'step_test_in_progress' ||
-                s.progression_phase === 'step_check_in_progress';
+                s.has_active_quiz ??
+                (s.progression_phase === 'test_in_progress' ||
+                  s.progression_phase === 'welcome_test_in_progress' ||
+                  s.progression_phase === 'step_test_in_progress' ||
+                  s.progression_phase === 'step_check_in_progress');
               return (
                 <div
                   key={s.id}

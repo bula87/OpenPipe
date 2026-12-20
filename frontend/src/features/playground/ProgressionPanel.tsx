@@ -16,6 +16,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { ExamResultCard } from '../../components/exam/ExamResultCard';
+import { getActiveExams } from '../../components/exam/types';
 import type { ExamResult, ProgressionApiResponse } from '../../components/exam/types';
 
 interface ProgressionPanelProps {
@@ -23,18 +24,11 @@ interface ProgressionPanelProps {
   sending: boolean;
   onDispatchTurn: (userText: string, displayUserText?: string) => void;
   onTriggerProposeExam: () => void;
-  onOpenExamSheet?: () => void;
+  onOpenExamSheet?: (examId?: string) => void;
 }
 
 export function hasActiveQuiz(progression: ProgressionApiResponse | null): boolean {
-  const ph = progression?.state?.phase;
-  return Boolean(
-    progression?.state?.active_exam &&
-      (ph === 'test_in_progress' ||
-        ph === 'welcome_test_in_progress' ||
-        ph === 'step_test_in_progress' ||
-        ph === 'step_check_in_progress'),
-  );
+  return getActiveExams(progression).length > 0;
 }
 
 /* Dribbble-inspired Segmented Coral Semicircular Arc Gauge */
@@ -118,33 +112,60 @@ export const ProgressionPanel: React.FC<ProgressionPanelProps> = ({
   }
 
   const st = progression.state;
-  const quizLive = hasActiveQuiz(progression);
+  const activeExams = getActiveExams(progression);
+  const quizLive = activeExams.length > 0;
 
   return (
     <div className="space-y-4">
       {/* Prominent Active Quiz / Exam Launcher Banner */}
-      {quizLive && st?.active_exam && (
+      {quizLive && (
         <div className="rounded-3xl bg-[#21201E] text-white p-4 space-y-3 shadow-soft">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <div className="text-[10px] uppercase tracking-wider font-bold text-[#F7945E] flex items-center gap-1.5">
-                <ClipboardCheck className="w-3.5 h-3.5" /> Interactive Quiz Ready
-              </div>
-              <div className="text-sm font-bold text-white mt-1">{st.active_exam.title}</div>
-              <div className="text-[11px] text-[#B8B2A7] mt-0.5">
-                {st.active_exam.questions.length} interactive question(s) ready to answer
+                <ClipboardCheck className="w-3.5 h-3.5" />
+                {activeExams.length > 1
+                  ? `${activeExams.length} Interactive Quizzes Ready`
+                  : 'Interactive Quiz Ready'}
               </div>
             </div>
+            {activeExams.length > 1 && (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-[#F7945E] border border-white/10 shrink-0">
+                {activeExams.length} active
+              </span>
+            )}
           </div>
-          {onOpenExamSheet && (
-            <button
-              type="button"
-              onClick={onOpenExamSheet}
-              className="w-full py-2.5 px-4 rounded-full bg-[#F7945E] hover:bg-[#EB7F46] text-[#1E1D1B] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow transition-colors"
-            >
-              <Maximize2 className="w-4 h-4" /> Open Interactive Quiz
-            </button>
-          )}
+          <div className="space-y-2">
+            {activeExams.map((exam) => (
+              <div
+                key={exam.exam_id}
+                className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-white truncate">{exam.title}</div>
+                    <div className="text-[11px] text-[#B8B2A7] mt-0.5">
+                      {exam.questions.length} interactive question(s) ready to answer
+                    </div>
+                  </div>
+                  {exam.exam_scope === 'practice' && (
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F7945E]/15 text-[#F7945E] border border-[#F7945E]/30 shrink-0">
+                      Practice
+                    </span>
+                  )}
+                </div>
+                {onOpenExamSheet && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenExamSheet(exam.exam_id)}
+                    className="w-full py-2 px-4 rounded-full bg-[#F7945E] hover:bg-[#EB7F46] text-[#1E1D1B] text-xs font-bold flex items-center justify-center gap-2 shadow transition-colors"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" /> Open Interactive Quiz
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -513,7 +534,8 @@ export const ProgressionPanel: React.FC<ProgressionPanelProps> = ({
             {(st.last_evaluation?.type === 'exam' ||
               st.last_evaluation?.type === 'welcome_placement' ||
               st.last_evaluation?.type === 'step_test' ||
-              st.last_evaluation?.type === 'step_check') && (
+              st.last_evaluation?.type === 'step_check' ||
+              st.last_evaluation?.type === 'practice_quiz') && (
               <ExamResultCard result={st.last_evaluation as ExamResult} />
             )}
 

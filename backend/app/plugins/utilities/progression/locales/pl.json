@@ -138,6 +138,12 @@
         "test_pass_score": {
           "title": "Próg zaliczenia egzaminu etapu (%)"
         },
+        "allow_practice_quizzes": {
+          "title": "Zezwól na interaktywne quizy / ćwiczenia na żądanie"
+        },
+        "practice_quiz_question_count": {
+          "title": "Liczba pytań w quizie ćwiczeniowym"
+        },
         "allow_demotion": {
           "title": "Zezwól na obniżenie poziomu (degradację)"
         },

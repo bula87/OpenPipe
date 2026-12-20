@@ -133,6 +133,20 @@ def build_progression_manifest() -> PluginManifest:
                             "default": True,
                             "ui:visible_when": {"field": "enable_step_plan", "equals": True},
                         },
+                        "allow_practice_quizzes": {
+                            "type": "boolean",
+                            "title": "Allow Interactive Practice Quizzes / Exercises On Request",
+                            "default": True,
+                            "description": "When ON, learner requests like 'quiz me', 'give me exercises', or 'another quiz' create interactive quiz cards that stack alongside any active exam without changing progression.",
+                        },
+                        "practice_quiz_question_count": {
+                            "type": "integer",
+                            "title": "Practice Quiz Questions",
+                            "default": 4,
+                            "minimum": 1,
+                            "maximum": 10,
+                            "ui:visible_when": {"field": "allow_practice_quizzes", "equals": True},
+                        },
                         "step_test_question_count": {
                             "type": "integer",
                             "title": "Step Mini-Test Questions",

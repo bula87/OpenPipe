@@ -337,6 +337,18 @@ def parse_structured_submission(user_text: str) -> Optional[Dict[str, Any]]:
     return answers if isinstance(answers, dict) and answers else None
 
 
+def extract_submitted_exam_id(user_text: str) -> Optional[str]:
+    """Return the exam_id included in a structured ExamRunner submission, if any."""
+    text = (user_text or "").strip()
+    if SUBMISSION_PREFIX not in text:
+        return None
+    idx = text.find(SUBMISSION_PREFIX)
+    tail = text[idx + len(SUBMISSION_PREFIX) :].strip()
+    parsed = _parse_json_object(tail)
+    exam_id = str(parsed.get("exam_id") or "").strip()
+    return exam_id or None
+
+
 def score_objective_questions(
     exam: Dict[str, Any],
     structured_answers: Dict[str, Any],
@@ -903,4 +915,102 @@ Required fields per question type:
     exam["exam_scope"] = "step_check"
     exam["step_index"] = int(step["index"])
     exam["step_title"] = step["title"]
+    return exam
+
+
+async def generate_practice_quiz(
+    *,
+    provider_id: str,
+    failover_provider_id: Optional[str],
+    current_stage: Dict[str, Any],
+    active_step: Optional[Dict[str, Any]] = None,
+    topic: str = "",
+    evaluation_rules: str,
+    allowed_question_types: List[str],
+    question_count: int = 4,
+    explanation_language: str = "English",
+    exam_design_instructions: str = "",
+    scope: str = "practice",
+) -> Dict[str, Any]:
+    """Generate a standalone interactive practice quiz/exercise set that can coexist with graded exams."""
+    qcount = max(1, min(10, int(question_count or 4)))
+    types_str = ", ".join(allowed_question_types)
+    design_block = (
+        f"\nDOMAIN EXERCISE DESIGN INSTRUCTIONS:\n{exam_design_instructions.strip()}"
+        if (exam_design_instructions or "").strip()
+        else ""
+    )
+    topic_line = str(topic or "").strip()
+    step_line = ""
+    if active_step:
+        step_line = (
+            f"ACTIVE STEP #{active_step.get('index')}: {active_step.get('title', '')}\n"
+            f"STEP GUIDANCE: {active_step.get('guidance', '')}\n"
+            f"STEP CRITERIA: {active_step.get('criteria', '')}\n"
+        )
+    topic_block = f"USER REQUESTED TOPIC: {topic_line}\n" if topic_line else ""
+
+    system_prompt = f"""\
+You are an interactive learning exercise designer creating a self-contained practice quiz.
+Create EXACTLY {qcount} engaging, contextual interactive practice items covering the current material.
+Use varied widget formats ONLY from this list: [{types_str}]
+Return STRICT JSON ONLY (no markdown fences):
+{{
+  "title": "Practice Quiz",
+  "instructions": "Complete these interactive practice exercises and submit to check your answers.",
+  "questions": [ ... ]
+}}
+Required fields per question type:
+- single_choice: id, type, prompt, points, options:[{{id,label}}], correct_option_id
+- multiple_choice: id, type, prompt, points, options:[{{id,label}}], correct_option_ids:[...]
+- fill_blank: id, type, prompt, points, sentence_template (use ___ for blanks), word_bank:[...], correct_answers:[...]
+- matching: id, type, prompt, points, pairs:[{{left,right}}]
+- word_order: id, type, prompt, points, correct_sequence:["word1","word2",...]
+- true_false: id, type, prompt, points, correct_answer:true|false
+- short_answer: id, type, prompt, points, placeholder, rubric
+{design_block}
+"""
+    user_payload = (
+        f"CURRENT STAGE: {current_stage['label']} ({current_stage['id']})\n"
+        f"LEARNER EXPLANATION LANGUAGE: {explanation_language} (Write quiz titles, instructions, prompts and explanations in {explanation_language}; keep target terms natural.)\n"
+        f"{step_line}"
+        f"{topic_block}"
+        f"GLOBAL RULES: {evaluation_rules}"
+    )
+
+    raw_text = ""
+    if provider_id:
+        try:
+            raw_text = (
+                await call_llm_batch(
+                    primary_provider_id=provider_id,
+                    failover_provider_id=failover_provider_id,
+                    system_prompt=system_prompt,
+                    user_text=user_payload,
+                    temperature=0.4,
+                    max_tokens=3200,
+                    response_format_mode="json_object",
+                )
+                or ""
+            )
+        except Exception as exc:
+            logger.warning("Practice quiz generator failed: %s", exc)
+
+    parsed = _parse_json_object(raw_text)
+    default_title = "Practice Quiz"
+    if topic_line:
+        default_title = f"Practice Quiz — {topic_line[:48]}"
+    elif active_step:
+        default_title = f"Practice Quiz — Step {active_step.get('index')}: {active_step.get('title', '')}"
+    exam = normalize_exam_payload(
+        parsed,
+        title=default_title,
+        target_stage_id=current_stage["id"],
+        allowed_types=allowed_question_types,
+        expected_count=qcount,
+    )
+    exam["exam_scope"] = scope or "practice"
+    if active_step:
+        exam["step_index"] = int(active_step["index"])
+        exam["step_title"] = active_step.get("title", "")
     return exam

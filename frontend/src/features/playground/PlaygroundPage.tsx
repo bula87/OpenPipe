@@ -31,10 +31,18 @@ import {
 import { ExamRunner } from '../../components/exam/ExamRunner';
 import { ExamResultCard } from '../../components/exam/ExamResultCard';
 import { MarkdownContent, buildPhraseKey } from '../../components/MarkdownContent';
-import type { ExamResult, ProgressionApiResponse } from '../../components/exam/types';
+import {
+  EXAM_SUBMISSION_PREFIX,
+  buildExamCancelMessage,
+  extractSubmittedExamId,
+  getActiveExams,
+  type ExamPayload,
+  type ExamResult,
+  type ProgressionApiResponse,
+} from '../../components/exam/types';
 import { AudioBubblePlayer } from './AudioBubblePlayer';
 import { NewChatModal, type ExposedModel } from './NewChatModal';
-import { ProgressionPanel, hasActiveQuiz } from './ProgressionPanel';
+import { ProgressionPanel } from './ProgressionPanel';
 import { SessionSidebar } from './SessionSidebar';
 import { SessionSelectionView } from './SessionSelectionView';
 import { UserSettingsCard, type UserSettingsApiResponse } from './UserSettingsCard';
@@ -129,7 +137,8 @@ export const PlaygroundPage: React.FC = () => {
   const [desktopRightTab, setDesktopRightTab] = useState<'progress' | 'trace'>('progress');
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const [examFullscreenOpen, setExamFullscreenOpen] = useState(false);
+  const [examFullscreenId, setExamFullscreenId] = useState<string | null>(null);
+  const [dismissedExamIds, setDismissedExamIds] = useState<string[]>([]);
 
   const endRef = useRef<HTMLDivElement | null>(null);
   const rightPaneRef = useRef<HTMLDivElement | null>(null);
@@ -159,7 +168,35 @@ export const PlaygroundPage: React.FC = () => {
   const activePipelineId = activeSession?.pipeline_id || activeModelMeta?.pipeline_id || undefined;
   const activeModelHasStt = activeModelMeta ? Boolean(activeModelMeta.has_stt) : false;
   const activeModelHasTts = Boolean(activeModelMeta?.has_tts);
-  const quizLive = hasActiveQuiz(progression);
+
+  // Active interactive exams (stage/welcome/step check + stackable practice quizzes).
+  // Submitted or cancelled exams are hidden optimistically by exam_id until the backend confirms.
+  const activeExams = getActiveExams(progression).filter((exam) => !dismissedExamIds.includes(exam.exam_id));
+  const effectiveProgression: ProgressionApiResponse | null =
+    progression && dismissedExamIds.length > 0
+      ? {
+          ...progression,
+          state: progression.state
+            ? {
+                ...progression.state,
+                active_exams: activeExams,
+                active_exam: activeExams[0] ?? null,
+              }
+            : null,
+        }
+      : progression;
+  const quizLive = activeExams.length > 0;
+  const fullscreenExam = examFullscreenId
+    ? activeExams.find((exam) => exam.exam_id === examFullscreenId) ?? null
+    : null;
+  const inlineExams = activeExams.filter((exam) => exam.exam_id !== fullscreenExam?.exam_id);
+  const activeExamIdsKey = activeExams.map((exam) => exam.exam_id).join('|');
+
+  useEffect(() => {
+    if (examFullscreenId && !activeExamIdsKey.split('|').includes(examFullscreenId)) {
+      setExamFullscreenId(null);
+    }
+  }, [activeExamIdsKey, examFullscreenId]);
 
   useEffect(() => {
     setAutoPlayMode(loadSessionAutoPlayMode(activeSessionId));
@@ -293,9 +330,13 @@ export const PlaygroundPage: React.FC = () => {
             }),
           ]);
           setSessionState(sRes.data.state || {});
-          setProgression(pRes.data);
+          const nextProg = pRes.data;
+          setProgression(nextProg);
+          // Drop optimistic hides only once the backend confirms the exam is gone.
+          const stillActiveIds = new Set(getActiveExams(nextProg).map((e) => e.exam_id));
+          setDismissedExamIds((prev) => prev.filter((id) => stillActiveIds.has(id)));
           setUserSettings(usRes.data);
-          return pRes.data;
+          return nextProg;
         }
       } catch {
         // ignore transient network errors
@@ -364,6 +405,8 @@ export const PlaygroundPage: React.FC = () => {
         if (!silent) {
           setTrace(null);
           setDesktopRightTab('progress');
+          setExamFullscreenId(null);
+          setDismissedExamIds([]);
         }
         await fetchRuntimeInspector(pid, detail.id, lastRun);
       } catch {
@@ -395,6 +438,8 @@ export const PlaygroundPage: React.FC = () => {
         setTrace(null);
         setSessionState(null);
         setProgression(null);
+        setExamFullscreenId(null);
+        setDismissedExamIds([]);
         setNewChatModalOpen(false);
         setMobileDrawerOpen(false);
         setMobileTab('chat');
@@ -450,7 +495,8 @@ export const PlaygroundPage: React.FC = () => {
       setTrace(null);
       setSessionState(null);
       setProgression(null);
-      setExamFullscreenOpen(false);
+      setExamFullscreenId(null);
+      setDismissedExamIds([]);
     }
   }, [urlSessionParam]);
 
@@ -519,6 +565,8 @@ export const PlaygroundPage: React.FC = () => {
         setTrace(null);
         setSessionState(null);
         setProgression(null);
+        setExamFullscreenId(null);
+        setDismissedExamIds([]);
       }
     }
   };
@@ -536,6 +584,8 @@ export const PlaygroundPage: React.FC = () => {
     setTrace(null);
     setSessionState(null);
     setProgression(null);
+    setExamFullscreenId(null);
+    setDismissedExamIds([]);
     await api.post(`/api/v1/chat-sessions/${activeSessionId}/clear`);
     lastSyncedSignatureRef.current = '';
     await loadSessionsList();
@@ -570,11 +620,17 @@ export const PlaygroundPage: React.FC = () => {
     userText: string,
     displayUserText?: string,
     inputAudio?: { data: string; format: string },
+    optimisticExamIds?: string[],
   ) => {
     if ((!userText.trim() && !inputAudio) || !activeSessionId || !activeModelSlug || sending || serverGenerating) return;
 
     const sid = activeSessionId;
     const pid = activePipelineId;
+    const restoreOptimisticExams = () => {
+      if (!optimisticExamIds || optimisticExamIds.length === 0) return;
+      setDismissedExamIds((prev) => prev.filter((id) => !optimisticExamIds.includes(id)));
+      if (pid) void fetchRuntimeInspector(pid, sid);
+    };
     const nowIso = new Date().toISOString();
     const cleanUserDisplay = displayUserText || userText || '🎤 Voice message';
     const userMsgObj: ChatMsg = {
@@ -602,9 +658,9 @@ export const PlaygroundPage: React.FC = () => {
     setSendingLabel(
       inputAudio
         ? t('chat.stageTranscribing')
-        : userText.includes('[OPENPIPE_EXAM_SUBMISSION]')
+        : userText.includes(EXAM_SUBMISSION_PREFIX)
         ? 'Grading your answers & updating your plan…'
-        : /\b(welcome placement test|exercises|test me|take the exam)\b/i.test(userText)
+        : /\b(welcome placement test|exercises|quiz|practice|drill|test me|take the exam)\b/i.test(userText)
         ? 'Preparing your interactive quiz…'
         : t('chat.stageThinking'),
     );
@@ -647,6 +703,7 @@ export const PlaygroundPage: React.FC = () => {
           ...currentHistory,
           { role: 'assistant', content: finalAssistantText, runId, createdAt: new Date().toISOString() },
         ]);
+        restoreOptimisticExams();
         return;
       }
 
@@ -739,13 +796,19 @@ export const PlaygroundPage: React.FC = () => {
       // Fetch updated trace & progression state immediately
       const updatedProg = await fetchRuntimeInspector(pid, sid, runId || undefined);
       const lastEval = updatedProg?.state?.last_evaluation;
+      const submittedExamId = extractSubmittedExamId(userText);
+      const lastEvalExamId = typeof lastEval?.exam_id === 'string' ? lastEval.exam_id.trim() : '';
+      const evalMatchesSubmission =
+        !submittedExamId || !lastEvalExamId || submittedExamId === lastEvalExamId;
       const gradedExamResult: ExamResult | null =
-        userText.includes('[OPENPIPE_EXAM_SUBMISSION]') &&
+        userText.includes(EXAM_SUBMISSION_PREFIX) &&
         lastEval &&
+        evalMatchesSubmission &&
         (lastEval.type === 'exam' ||
           lastEval.type === 'welcome_placement' ||
           lastEval.type === 'step_test' ||
-          lastEval.type === 'step_check')
+          lastEval.type === 'step_check' ||
+          lastEval.type === 'practice_quiz')
           ? (lastEval as ExamResult)
           : null;
 
@@ -782,6 +845,7 @@ export const PlaygroundPage: React.FC = () => {
         ...currentHistory,
         { role: 'assistant', content: `[Network Error]: ${err?.message}`, createdAt: new Date().toISOString() },
       ]);
+      restoreOptimisticExams();
     } finally {
       setLiveStage(null);
       setSending(false);
@@ -1010,7 +1074,28 @@ export const PlaygroundPage: React.FC = () => {
     setProgression(res.data);
   };
 
-  const progState = progression?.state;
+  const dismissExamOptimistically = (examId: string) => {
+    setDismissedExamIds((prev) => (prev.includes(examId) ? prev : [...prev, examId]));
+    setExamFullscreenId((cur) => (cur === examId ? null : cur));
+  };
+
+  const canRunExamTurn = () =>
+    Boolean(activeSessionId && activeModelSlug && !sending && !serverGenerating);
+
+  const handleExamSubmit = (exam: ExamPayload, submissionMsg: string) => {
+    if (!canRunExamTurn()) return;
+    dismissExamOptimistically(exam.exam_id);
+    const preview = submissionMsg.split(EXAM_SUBMISSION_PREFIX)[0].trim();
+    void dispatchTurn(submissionMsg, preview || 'Submitted exam answers', undefined, [exam.exam_id]);
+  };
+
+  const handleExamCancel = (exam: ExamPayload) => {
+    if (!canRunExamTurn()) return;
+    dismissExamOptimistically(exam.exam_id);
+    void dispatchTurn(buildExamCancelMessage(exam), 'Cancel quiz', undefined, [exam.exam_id]);
+  };
+
+  const progState = effectiveProgression?.state;
   const hasProgression = Boolean(progression?.enabled);
   const activePlanStep = progState?.plan?.steps?.find((s) => s.index === progState.plan?.active_step_index);
 
@@ -1090,20 +1175,20 @@ export const PlaygroundPage: React.FC = () => {
       )}
 
       {/* Full-Screen Exam Sheet Overlay (for mobile or desktop 1-tap focus mode) */}
-      {examFullscreenOpen && quizLive && progState?.active_exam && (
+      {fullscreenExam && (
         <ExamRunner
-          exam={progState.active_exam}
+          key={fullscreenExam.exam_id}
+          exam={fullscreenExam}
           disabled={sending}
           initialFullscreen
-          onCloseFullscreen={() => setExamFullscreenOpen(false)}
+          onCloseFullscreen={() => setExamFullscreenId(null)}
           onSubmit={(submissionMsg) => {
-            setExamFullscreenOpen(false);
-            const preview = submissionMsg.split('[OPENPIPE_EXAM_SUBMISSION]')[0].trim();
-            void dispatchTurn(submissionMsg, preview || 'Submitted exam answers');
+            setExamFullscreenId(null);
+            handleExamSubmit(fullscreenExam, submissionMsg);
           }}
           onCancel={() => {
-            setExamFullscreenOpen(false);
-            void dispatchTurn('Cancel exam');
+            setExamFullscreenId(null);
+            handleExamCancel(fullscreenExam);
           }}
         />
       )}
@@ -1212,11 +1297,12 @@ export const PlaygroundPage: React.FC = () => {
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      setExamFullscreenOpen(true);
+                      setExamFullscreenId(activeExams[0]?.exam_id ?? null);
                     }}
                     className="ml-auto px-2.5 py-1 rounded-full bg-[#F7945E] hover:bg-[#E57A42] text-white text-[11px] font-bold flex items-center gap-1 shrink-0 shadow transition-colors"
                   >
                     <ClipboardCheck className="w-3 h-3" /> Quiz
+                    {activeExams.length > 1 ? ` (${activeExams.length})` : ''}
                   </button>
                 )}
               </div>
@@ -1528,7 +1614,7 @@ export const PlaygroundPage: React.FC = () => {
                       const chips = buildContextualQuickReplies({
                         llmQuickReplies: m.quickReplies,
                         userSettings,
-                        progression,
+                        progression: effectiveProgression,
                         uiLocale: locale,
                       });
                       if (chips.length === 0) return null;
@@ -1569,27 +1655,28 @@ export const PlaygroundPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Inline Interactive Quiz / Exam Card */}
-              {quizLive && progState?.active_exam && !examFullscreenOpen && (
-                <div className="pt-2 space-y-2">
-                  <div className="sm:hidden">
-                    <button
-                      type="button"
-                      onClick={() => setExamFullscreenOpen(true)}
-                      className="w-full py-2.5 px-4 rounded-full bg-[#21201E] text-[#F7945E] text-xs font-bold flex items-center justify-center gap-1.5 shadow"
-                    >
-                      <Maximize2 className="w-3.5 h-3.5" /> Open Full-Screen Quiz View
-                    </button>
-                  </div>
-                  <ExamRunner
-                    exam={progState.active_exam}
-                    disabled={sending}
-                    onSubmit={(submissionMsg) => {
-                      const preview = submissionMsg.split('[OPENPIPE_EXAM_SUBMISSION]')[0].trim();
-                      void dispatchTurn(submissionMsg, preview || 'Submitted exam answers');
-                    }}
-                    onCancel={() => void dispatchTurn('Cancel exam')}
-                  />
+              {/* Inline Interactive Quiz / Exam Cards (supports multiple concurrent quizzes) */}
+              {inlineExams.length > 0 && (
+                <div className="pt-2 space-y-3">
+                  {inlineExams.map((exam) => (
+                    <div key={exam.exam_id} className="space-y-2">
+                      <div className="sm:hidden">
+                        <button
+                          type="button"
+                          onClick={() => setExamFullscreenId(exam.exam_id)}
+                          className="w-full py-2.5 px-4 rounded-full bg-[#21201E] text-[#F7945E] text-xs font-bold flex items-center justify-center gap-1.5 shadow"
+                        >
+                          <Maximize2 className="w-3.5 h-3.5" /> Open Full-Screen Quiz View
+                        </button>
+                      </div>
+                      <ExamRunner
+                        exam={exam}
+                        disabled={sending}
+                        onSubmit={(submissionMsg) => handleExamSubmit(exam, submissionMsg)}
+                        onCancel={() => handleExamCancel(exam)}
+                      />
+                    </div>
+                  ))}
                 </div>
               )}
             </>
@@ -1742,11 +1829,13 @@ export const PlaygroundPage: React.FC = () => {
               } ${desktopRightTab === 'progress' ? 'lg:block' : 'lg:hidden'}`}
             >
               <ProgressionPanel
-                progression={progression}
+                progression={effectiveProgression}
                 sending={sending}
                 onDispatchTurn={(u, d) => void dispatchTurn(u, d)}
                 onTriggerProposeExam={() => void triggerProposeExam()}
-                onOpenExamSheet={() => setExamFullscreenOpen(true)}
+                onOpenExamSheet={(examId) =>
+                  setExamFullscreenId(examId ?? activeExams[0]?.exam_id ?? null)
+                }
               />
             </div>
           )}

@@ -22,13 +22,19 @@ from .evaluator import (
     classify_test_proposal_reply,
     detect_exam_cancel_request,
     detect_on_demand_test_request,
+    detect_practice_quiz_request,
     evaluate_intermediate_progress,
+    extract_cancel_exam_id,
     grade_exam_submission,
+    grade_practice_quiz,
     grade_step_skip_exam,
     grade_welcome_placement_exam,
     resolve_stage_advancement_mode,
 )
 from .exam_toolbox import (
+    SUBMISSION_PREFIX,
+    extract_submitted_exam_id,
+    generate_practice_quiz,
     generate_step_checking_exercises,
     generate_step_skip_exam,
     generate_structured_exam,
@@ -65,6 +71,198 @@ logger = logging.getLogger(__name__)
 _pending_user_turn: Dict[str, str] = {}
 _pending_transcript: Dict[str, Tuple[str, str]] = {}
 _skip_post_eval_keys: set[str] = set()
+
+_GATED_PHASES = {
+    "welcome_test_in_progress",
+    "step_test_in_progress",
+    "step_check_in_progress",
+    "test_in_progress",
+}
+_PHASE_EXAM_SCOPES: Dict[str, set[str]] = {
+    "welcome_test_in_progress": {"welcome"},
+    "step_test_in_progress": {"step"},
+    "step_check_in_progress": {"step_check"},
+    "test_in_progress": {"stage"},
+}
+_SCOPE_PHASES: Dict[str, str] = {
+    "welcome": "welcome_test_in_progress",
+    "step": "step_test_in_progress",
+    "step_check": "step_check_in_progress",
+    "stage": "test_in_progress",
+}
+
+
+def _row_active_tests(row: ProgressionRecord) -> List[Dict[str, Any]]:
+    """Return all active interactive exams (legacy single slot + multi-quiz list)."""
+    tests: List[Dict[str, Any]] = []
+    raw = row.active_tests_json
+    if isinstance(raw, list):
+        tests = [t for t in raw if isinstance(t, dict) and t.get("questions")]
+    if not tests and isinstance(row.active_test_json, dict) and row.active_test_json.get("questions"):
+        # Backward compatibility: adopt legacy single-slot exams only while they are still
+        # valid for the current phase (or are standalone practice quizzes). This prevents
+        # stale post-grading legacy rows from resurrecting in the UI.
+        scope = str(row.active_test_json.get("exam_scope") or "stage")
+        if row.phase in _GATED_PHASES or scope == "practice":
+            tests = [row.active_test_json]
+    return tests
+
+
+def _sync_active_tests(row: ProgressionRecord, tests: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    cleaned: List[Dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for test in tests:
+        if not isinstance(test, dict) or not test.get("questions"):
+            continue
+        exam_id = str(test.get("exam_id") or "").strip()
+        if exam_id:
+            if exam_id in seen_ids:
+                continue
+            seen_ids.add(exam_id)
+        cleaned.append(test)
+    row.active_tests_json = cleaned if cleaned else None
+    row.active_test_json = cleaned[0] if cleaned else None
+    return cleaned
+
+
+def _attach_active_test(
+    row: ProgressionRecord,
+    exam: Dict[str, Any],
+    *,
+    replace_scopes: Optional[set[str]] = None,
+) -> List[Dict[str, Any]]:
+    """Add an interactive exam; only same-scope gated exams are replaced, practice quizzes stack."""
+    if not isinstance(exam, dict) or not exam.get("questions"):
+        return _row_active_tests(row)
+    tests = _row_active_tests(row)
+    if replace_scopes:
+        tests = [t for t in tests if str(t.get("exam_scope") or "stage") not in replace_scopes]
+    exam_id = str(exam.get("exam_id") or "").strip()
+    if exam_id:
+        tests = [t for t in tests if str(t.get("exam_id") or "").strip() != exam_id]
+    tests.append(exam)
+    return _sync_active_tests(row, tests)
+
+
+def _upsert_active_test(row: ProgressionRecord, exam: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Replace an existing exam with the same id (used for multi-turn exam progress), or append it."""
+    tests = _row_active_tests(row)
+    exam_id = str(exam.get("exam_id") or "").strip()
+    if exam_id:
+        tests = [t for t in tests if str(t.get("exam_id") or "").strip() != exam_id]
+    tests.append(exam)
+    return _sync_active_tests(row, tests)
+
+
+def _remove_active_test(
+    row: ProgressionRecord,
+    *,
+    exam_id: Optional[str] = None,
+    scopes: Optional[set[str]] = None,
+    remove_all: bool = False,
+) -> List[Dict[str, Any]]:
+    tests = _row_active_tests(row)
+    if remove_all:
+        tests = []
+    else:
+        def _keep(test: Dict[str, Any]) -> bool:
+            if exam_id and str(test.get("exam_id") or "").strip() == exam_id:
+                return False
+            if scopes and str(test.get("exam_scope") or "stage") in scopes:
+                return False
+            return True
+
+        tests = [t for t in tests if _keep(t)]
+    return _sync_active_tests(row, tests)
+
+
+def _find_test_by_id(tests: List[Dict[str, Any]], exam_id: Optional[str]) -> Optional[Dict[str, Any]]:
+    if not exam_id:
+        return None
+    for test in tests:
+        if str(test.get("exam_id") or "").strip() == str(exam_id).strip():
+            return test
+    return None
+
+
+def _find_test_by_scope(tests: List[Dict[str, Any]], scopes: set[str]) -> Optional[Dict[str, Any]]:
+    for test in tests:
+        if str(test.get("exam_scope") or "stage") in scopes:
+            return test
+    return None
+
+
+def _select_phase_exam(
+    row: ProgressionRecord,
+    *,
+    expected_scopes: set[str],
+    submitted_exam_id: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    tests = _row_active_tests(row)
+    legacy = row.active_test_json
+    legacy_matches = (
+        isinstance(legacy, dict)
+        and bool(legacy.get("questions"))
+        and str(legacy.get("exam_scope") or "stage") in expected_scopes
+    )
+    if submitted_exam_id:
+        by_id = _find_test_by_id(tests, submitted_exam_id)
+        if by_id and str(by_id.get("exam_scope") or "stage") in expected_scopes:
+            return by_id
+        if legacy_matches and str(legacy.get("exam_id") or "").strip() == str(submitted_exam_id).strip():
+            return legacy
+        # Never grade a different active exam when the submission targets a specific id.
+        return None
+    by_scope = _find_test_by_scope(tests, expected_scopes)
+    if by_scope:
+        return by_scope
+    if legacy_matches:
+        return legacy
+    return None
+
+
+async def _grade_practice_quiz_and_cleanup(
+    *,
+    db,
+    row: ProgressionRecord,
+    exam: Dict[str, Any],
+    user_text: str,
+    current_stage: Dict[str, Any],
+    next_stage: Optional[Dict[str, Any]],
+    config: dict,
+    eval_pid: str,
+    failover_pid: Optional[str],
+    explanation_lang: str,
+    ignore_accents: bool,
+) -> Dict[str, Any]:
+    result = await grade_practice_quiz(
+        provider_id=eval_pid,
+        failover_provider_id=failover_pid,
+        exam=exam,
+        user_text=user_text,
+        current_stage=current_stage,
+        next_stage=next_stage,
+        config=config,
+        explanation_language=explanation_lang,
+        ignore_accents=ignore_accents,
+    )
+    _remove_active_test(row, exam_id=str(exam.get("exam_id") or ""))
+    row.last_evaluation_json = result
+    hist = list(row.assessment_history_json or [])
+    hist.append(
+        {
+            "type": "practice_quiz",
+            "score": result["score"],
+            "verdict": result["verdict"],
+            "exam_title": result.get("exam_title"),
+            "feedback_summary": result["feedback_summary"],
+            "timestamp": result["graded_at"],
+        }
+    )
+    row.assessment_history_json = hist[-30:]
+    row.last_evaluated_at = datetime.now(timezone.utc)
+    await db.commit()
+    return result
 
 
 def _format_recent_transcript(msg: PipelineMessage, latest_user: str, latest_assistant: str, max_pairs: int) -> Tuple[str, str]:
@@ -121,6 +319,7 @@ async def _get_or_create_record(
             plan_json=None,
             unlocked_achievements_json=[],
             active_test_json=None,
+            active_tests_json=None,
             last_evaluation_json=None,
             assessment_history_json=[],
         )
@@ -165,6 +364,8 @@ class ProgressionPlugin(BasePlugin):
                     conn.execute(text("ALTER TABLE progression_states ADD COLUMN plan_json JSON"))
                 if "unlocked_achievements_json" not in cols:
                     conn.execute(text("ALTER TABLE progression_states ADD COLUMN unlocked_achievements_json JSON"))
+                if "active_tests_json" not in cols:
+                    conn.execute(text("ALTER TABLE progression_states ADD COLUMN active_tests_json JSON"))
         except Exception as exc:
             logger.debug("Progression schema check skipped: %s", exc)
 
@@ -310,11 +511,119 @@ class ProgressionPlugin(BasePlugin):
             next_stage = stages[current_idx + 1] if current_idx + 1 < len(stages) else None
             stage_mode = resolve_stage_advancement_mode(current_stage, default_adv_mode)
 
+            early_turn_handled = False
+            submitted_exam_id = extract_submitted_exam_id(user_text)
+            cancel_exam_id = extract_cancel_exam_id(user_text)
+
+            # If a gating exam was submitted after a phase drift, route it back to its lifecycle phase.
+            practice_submission_exam: Optional[Dict[str, Any]] = None
+            if submitted_exam_id:
+                submitted_candidate = _find_test_by_id(_row_active_tests(row), submitted_exam_id)
+                if submitted_candidate is not None:
+                    sub_scope = str(submitted_candidate.get("exam_scope") or "stage")
+                    if sub_scope == "practice":
+                        practice_submission_exam = submitted_candidate
+                    elif sub_scope in _SCOPE_PHASES and row.phase != _SCOPE_PHASES[sub_scope]:
+                        row.phase = _SCOPE_PHASES[sub_scope]
+            elif SUBMISSION_PREFIX in user_text and row.phase == "active":
+                # Legacy submissions without exam_id (external clients / older UI clients)
+                practice_submission_exam = _find_test_by_scope(_row_active_tests(row), {"practice"})
+
+            if practice_submission_exam is not None:
+                await self._push_stage(req_id, "grading")
+                result = await _grade_practice_quiz_and_cleanup(
+                    db=db,
+                    row=row,
+                    exam=practice_submission_exam,
+                    user_text=user_text,
+                    current_stage=current_stage,
+                    next_stage=next_stage,
+                    config=config,
+                    eval_pid=eval_pid,
+                    failover_pid=failover_pid,
+                    explanation_lang=explanation_lang,
+                    ignore_accents=ignore_accents,
+                )
+                last_exam_result = result
+                weak_txt = ", ".join(result.get("weak_areas") or []) or "None"
+                turn_directive = (
+                    f"PRACTICE QUIZ RESULT (AUTHORITATIVE — DO NOT CONTRADICT): "
+                    f"'{result.get('exam_title', 'Practice Quiz')}' scored {result['score']}/100 "
+                    f"(practice target: {result['pass_score']}%). Summary: {result['feedback_summary']}. "
+                    f"Weak areas: {weak_txt}. Give concise, encouraging feedback and offer another "
+                    "interactive practice quiz if helpful. This does not change the learner's stage or plan."
+                )
+                early_turn_handled = True
+
+            if not early_turn_handled and cancel_exam_id:
+                cancel_candidate = _find_test_by_id(_row_active_tests(row), cancel_exam_id)
+                if cancel_candidate is not None:
+                    cancel_scope = str(cancel_candidate.get("exam_scope") or "stage")
+                    if cancel_scope == "practice" or (
+                        cancel_scope in _SCOPE_PHASES and row.phase != _SCOPE_PHASES[cancel_scope]
+                    ):
+                        _remove_active_test(row, exam_id=cancel_exam_id)
+                        if row.phase in _GATED_PHASES and not _row_active_tests(row):
+                            row.phase = "active"
+                        await db.commit()
+                        turn_directive = (
+                            f"QUIZ CANCELLED: The user cancelled '{cancel_candidate.get('title', 'Quiz')}'. "
+                            "Acknowledge briefly and continue the current lesson or practice."
+                        )
+                        early_turn_handled = True
+
+            practice_quiz_allowed = (
+                bool(config.get("allow_practice_quizzes", True))
+                and detect_practice_quiz_request(user_text)
+                and not detect_on_demand_test_request(user_text)
+                and not submitted_exam_id
+                and not detect_exam_cancel_request(user_text)
+            )
+
+            async def _attach_new_practice_quiz() -> Dict[str, Any]:
+                await self._push_stage(req_id, "generating_exam")
+                exam = await generate_practice_quiz(
+                    provider_id=eval_pid,
+                    failover_provider_id=failover_pid,
+                    current_stage=current_stage,
+                    active_step=get_active_step(row.plan_json),
+                    topic=user_text[:180],
+                    evaluation_rules=str(config.get("evaluation_rules") or ""),
+                    allowed_question_types=allowed_qtypes,
+                    question_count=int(
+                        config.get("practice_quiz_question_count")
+                        or config.get("step_test_question_count")
+                        or 4
+                    ),
+                    explanation_language=explanation_lang,
+                    exam_design_instructions=exam_design_instructions,
+                    scope="practice",
+                )
+                _attach_active_test(row, exam)
+                await db.commit()
+                return exam
+
+            # Practice quizzes can be requested at any time (even while a graded exam is
+            # active) without disturbing the gated exam or advancing progression.
+            if not early_turn_handled and practice_quiz_allowed and row.phase in (
+                _GATED_PHASES | {"test_ready", "test_proposed"}
+            ):
+                generated_exam = await _attach_new_practice_quiz()
+                turn_directive = (
+                    "INTERACTIVE PRACTICE QUIZ READY: A self-contained practice quiz is rendered below the reply. "
+                    "Write a brief 2-3 sentence intro inviting the user to complete it at their own pace. "
+                    "There may be several active quizzes at once — do not cancel or replace other quizzes. "
+                    "CRITICAL: NEVER reveal answers, hints, or example solutions."
+                )
+                early_turn_handled = True
+
             # ---------------------------------------------------------------
             # 0. Defer progression, Welcome Placement Test, and step-plan creation while
             #    User Settings onboarding is still collecting required user preferences.
             # ---------------------------------------------------------------
-            if onboarding_pending and row.phase == "active" and not row.welcome_handled and row.plan_json is None:
+            if early_turn_handled:
+                pass
+            elif onboarding_pending and row.phase == "active" and not row.welcome_handled and row.plan_json is None:
                 _skip_post_eval_keys.add(f"{pid}:{sid}")
 
             # ---------------------------------------------------------------
@@ -361,7 +670,7 @@ class ProgressionPlugin(BasePlugin):
                         explanation_language=explanation_lang,
                         exam_design_instructions=exam_design_instructions,
                     )
-                    row.active_test_json = generated_exam
+                    _attach_active_test(row, generated_exam, replace_scopes={"welcome"})
                     turn_directive = (
                         "WELCOME PLACEMENT TEST ACCEPTED: Write a short, warm 2-3 sentence welcome telling the learner "
                         "their interactive placement quiz is ready below and to do their best (guessing or skipping tough questions is totally fine). "
@@ -396,9 +705,15 @@ class ProgressionPlugin(BasePlugin):
             # C. Grading submitted Welcome Placement Test (Pre-LLM)
             # ---------------------------------------------------------------
             elif row.phase == "welcome_test_in_progress":
+                welcome_exam = _select_phase_exam(
+                    row, expected_scopes={"welcome"}, submitted_exam_id=submitted_exam_id
+                )
                 if detect_exam_cancel_request(user_text):
                     row.phase = "active"
-                    row.active_test_json = None
+                    if welcome_exam is not None:
+                        _remove_active_test(row, exam_id=str(welcome_exam.get("exam_id") or ""))
+                    else:
+                        _remove_active_test(row, scopes={"welcome"})
                     await self._ensure_stage_plan(
                         db=db, row=row, config=config, stages=stages, current_idx=current_idx,
                         eval_pid=eval_pid, failover_pid=failover_pid,
@@ -407,12 +722,12 @@ class ProgressionPlugin(BasePlugin):
                     )
                     turn_directive = f"Welcome test cancelled. Start smoothly at {current_stage['label']} Step 1."
                     await db.commit()
-                elif isinstance(row.active_test_json, dict) and row.active_test_json.get("questions"):
+                elif welcome_exam is not None:
                     await self._push_stage(req_id, "grading")
                     result = await grade_welcome_placement_exam(
                         provider_id=eval_pid,
                         failover_provider_id=failover_pid,
-                        exam=row.active_test_json,
+                        exam=welcome_exam,
                         user_text=user_text,
                         stages=stages,
                         config=config,
@@ -425,7 +740,7 @@ class ProgressionPlugin(BasePlugin):
                     row.completed_milestones = []
                     row.turns_in_stage = 0
                     row.phase = "active"
-                    row.active_test_json = None
+                    _remove_active_test(row, exam_id=str(welcome_exam.get("exam_id") or ""))
                     row.stage_entered_at = datetime.now(timezone.utc)
                     row.last_evaluation_json = result
                     hist = list(row.assessment_history_json or [])
@@ -471,12 +786,36 @@ class ProgressionPlugin(BasePlugin):
                             else f"Welcome them at {current_stage['label']} and start practicing!"
                         )
                     )
+                else:
+                    remaining_welcome = _find_test_by_scope(_row_active_tests(row), {"welcome"})
+                    if remaining_welcome is not None:
+                        turn_directive = "That submission did not match the active placement test. Invite the user to complete it below."
+                    else:
+                        # Phase drift recovery: never leave the session stuck in an exam phase without an exam.
+                        row.phase = "active"
+                        await self._ensure_stage_plan(
+                            db=db, row=row, config=config, stages=stages, current_idx=current_idx,
+                            eval_pid=eval_pid, failover_pid=failover_pid,
+                            explanation_language=explanation_lang,
+                            request_id=req_id,
+                        )
+                        await db.commit()
+                        turn_directive = f"No active placement test was found. Continue smoothly at {current_stage['label']}."
 
             # ---------------------------------------------------------------
             # D. Grading Step-Scoped Mini-Test ('Skip Step with Test') OR Step Checking Exercises
             # ---------------------------------------------------------------
             elif row.phase in ("step_test_in_progress", "step_check_in_progress"):
                 is_step_check = row.phase == "step_check_in_progress"
+                expected_step_scopes = {"step_check"} if is_step_check else {"step"}
+                step_exam = _select_phase_exam(
+                    row, expected_scopes=expected_step_scopes, submitted_exam_id=submitted_exam_id
+                )
+                if step_exam is None:
+                    # Allow grading either step-scoped exam if phase/scope drifted between mini-test and step check.
+                    step_exam = _select_phase_exam(
+                        row, expected_scopes={"step", "step_check"}, submitted_exam_id=submitted_exam_id
+                    )
                 nav_check = detect_step_navigation_intent(
                     user_text,
                     enable_teach_and_check=enable_teach_check,
@@ -484,7 +823,10 @@ class ProgressionPlugin(BasePlugin):
                 )
                 if detect_exam_cancel_request(user_text) or (nav_check and nav_check["action"] == "back_to_teaching"):
                     row.phase = "active"
-                    row.active_test_json = None
+                    if step_exam is not None:
+                        _remove_active_test(row, exam_id=str(step_exam.get("exam_id") or ""))
+                    else:
+                        _remove_active_test(row, scopes={"step", "step_check"})
                     if isinstance(row.plan_json, dict) and enable_teach_check:
                         row.plan_json, cur_s = switch_step_mode(row.plan_json, "teaching")
                         _skip_post_eval_keys.add(f"{pid}:{sid}")
@@ -495,18 +837,18 @@ class ProgressionPlugin(BasePlugin):
                     else:
                         turn_directive = "Step check cancelled. Continue practicing the current step."
                     await db.commit()
-                elif isinstance(row.active_test_json, dict) and row.active_test_json.get("questions"):
-                    step_idx = int(row.active_test_json.get("step_index") or (row.plan_json or {}).get("active_step_index") or 1)
+                elif step_exam is not None:
+                    step_idx = int(step_exam.get("step_index") or (row.plan_json or {}).get("active_step_index") or 1)
                     step_obj = get_step_by_index(row.plan_json, step_idx) or {
                         "index": step_idx,
-                        "title": row.active_test_json.get("step_title") or f"Step {step_idx}",
+                        "title": step_exam.get("step_title") or f"Step {step_idx}",
                         "criteria": "",
                     }
                     await self._push_stage(req_id, "grading")
                     result = await grade_step_skip_exam(
                         provider_id=eval_pid,
                         failover_provider_id=failover_pid,
-                        exam=row.active_test_json,
+                        exam=step_exam,
                         user_text=user_text,
                         current_stage=current_stage,
                         step=step_obj,
@@ -514,11 +856,11 @@ class ProgressionPlugin(BasePlugin):
                         explanation_language=explanation_lang,
                         ignore_accents=ignore_accents,
                     )
-                    if is_step_check:
+                    if is_step_check or str(step_exam.get("exam_scope") or "") == "step_check":
                         result["type"] = "step_check"
                     last_exam_result = result
                     row.phase = "active"
-                    row.active_test_json = None
+                    _remove_active_test(row, exam_id=str(step_exam.get("exam_id") or ""))
                     row.last_evaluation_json = result
                     hist = list(row.assessment_history_json or [])
                     hist.append(
@@ -603,6 +945,16 @@ class ProgressionPlugin(BasePlugin):
                             f"and invite them to ask questions or try another practice round."
                         )
                     await db.commit()
+                else:
+                    remaining_step = _find_test_by_scope(_row_active_tests(row), {"step", "step_check"})
+                    if remaining_step is not None:
+                        turn_directive = "That submission did not match the active step quiz. Invite the user to complete it below."
+                    else:
+                        # Phase drift recovery: clear stuck step-test/checking phase and resume active practice.
+                        row.phase = "active"
+                        _remove_active_test(row, scopes={"step", "step_check"})
+                        await db.commit()
+                        turn_directive = "No active step test was found. Continue guiding the current step."
 
             # ---------------------------------------------------------------
             # E. Active Phase: Step Plan Initialization, Navigation & Skips
@@ -620,7 +972,22 @@ class ProgressionPlugin(BasePlugin):
                 )
 
                 nav_handled = False
-                if isinstance(plan, dict) and plan.get("steps"):
+                active_plan = plan if isinstance(plan, dict) and plan.get("steps") else None
+
+                # Cancel standalone practice quiz/quizzes while in active learning phase.
+                if detect_exam_cancel_request(user_text):
+                    cancel_id = extract_cancel_exam_id(user_text)
+                    if cancel_id:
+                        _remove_active_test(row, exam_id=cancel_id)
+                    else:
+                        _remove_active_test(row, remove_all=True)
+                    await db.commit()
+                    nav_handled = True
+                    turn_directive = (
+                        "QUIZ CANCELLED: Acknowledge briefly and continue the current lesson or practice."
+                    )
+
+                if not nav_handled and active_plan is not None:
                     frontier_idx = first_unfinished_step_index(plan)
                     cur_active_step = get_active_step(plan)
                     nav = detect_step_navigation_intent(
@@ -743,7 +1110,7 @@ class ProgressionPlugin(BasePlugin):
                                     explanation_language=explanation_lang,
                                     exam_design_instructions=exam_design_instructions,
                                 )
-                                row.active_test_json = generated_exam
+                                _attach_active_test(row, generated_exam, replace_scopes={"step"})
                                 nav_handled = True
                                 turn_directive = (
                                     f"STEP TEST-OUT REQUESTED: Write a brief 2-3 sentence intro for the Step {cur_s['index']} ({cur_s['title']}) "
@@ -771,7 +1138,7 @@ class ProgressionPlugin(BasePlugin):
                                     explanation_language=explanation_lang,
                                     exam_design_instructions=exam_design_instructions,
                                 )
-                                row.active_test_json = generated_exam
+                                _attach_active_test(row, generated_exam, replace_scopes={"step_check"})
                                 turn_directive = (
                                     f"TEACHING COMPLETE — ENTERING CHECKING STAGE for Step {cur_s['index']} ({cur_s['title']}): "
                                     "Write a brief 2-3 sentence intro inviting the user to complete the interactive practice exercises below. "
@@ -810,7 +1177,7 @@ class ProgressionPlugin(BasePlugin):
                                     explanation_language=explanation_lang,
                                     exam_design_instructions=exam_design_instructions,
                                 )
-                                row.active_test_json = generated_exam
+                                _attach_active_test(row, generated_exam, replace_scopes={"step_check"})
                                 turn_directive = (
                                     f"CHECKING & EXERCISES STARTED for Step {cur_s['index']} ({cur_s['title']}): "
                                     "Write a brief 2-3 sentence intro inviting the user to complete the interactive practice exercises below. "
@@ -856,7 +1223,7 @@ class ProgressionPlugin(BasePlugin):
                             explanation_language=explanation_lang,
                             exam_design_instructions=exam_design_instructions,
                         )
-                        row.active_test_json = generated_exam
+                        _attach_active_test(row, generated_exam, replace_scopes={"step_check"})
                         nav_handled = True
                         turn_directive = (
                             f"TEACHING COMPLETE — CHECKING STAGE for Step {cur_active_step['index']} ({cur_active_step['title']}): "
@@ -867,6 +1234,17 @@ class ProgressionPlugin(BasePlugin):
                     # If post-LLM previously flagged awaiting_post_revisit_choice and user didn't answer it yet
                     elif plan.get("awaiting_post_revisit_choice"):
                         turn_directive = _post_revisit_prompt_directive(plan)
+
+                # Standalone interactive practice quiz / exercise request (stackable, never alters progression)
+                if not nav_handled and practice_quiz_allowed:
+                    generated_exam = await _attach_new_practice_quiz()
+                    nav_handled = True
+                    turn_directive = (
+                        "INTERACTIVE PRACTICE QUIZ READY: A self-contained practice quiz is rendered below the reply. "
+                        "Write a brief 2-3 sentence intro inviting the user to complete it at their own pace. "
+                        "There may be several active quizzes at once — do not cancel or replace other quizzes. "
+                        "CRITICAL: NEVER reveal answers, hints, or example solutions."
+                    )
 
                 # On-demand full stage exam OR fixed-time goal trigger
                 if not nav_handled and next_stage is not None:
@@ -891,12 +1269,13 @@ class ProgressionPlugin(BasePlugin):
                         if delivery_mode == "interactive_multi_turn":
                             generated_exam["current_q_index"] = 0
                             generated_exam["collected_answers"] = {}
-                        row.active_test_json = generated_exam
+                        stored_exam = generated_exam
+                        _attach_active_test(row, stored_exam, replace_scopes={"stage"})
                         if delivery_mode == "interactive_multi_turn" and generated_exam.get("questions"):
                             q0 = generated_exam["questions"][0]
                             generated_exam = {**generated_exam, "questions": [q0]}
                             turn_directive = (
-                                f"EXAM QUESTION 1 OF {len(row.active_test_json['questions'])}: "
+                                f"EXAM QUESTION 1 OF {len(stored_exam['questions'])}: "
                                 "Ask ONLY Question 1 below and wait for the user's answer before continuing."
                             )
                         else:
@@ -921,7 +1300,7 @@ class ProgressionPlugin(BasePlugin):
             # ---------------------------------------------------------------
             # F. End-of-Stage Exam Proposal & Grading Lifecycle
             # ---------------------------------------------------------------
-            if row.phase == "test_ready" and next_stage is not None and not turn_directive:
+            if not early_turn_handled and row.phase == "test_ready" and next_stage is not None and not turn_directive:
                 turn_directive = (
                     f"EXAM PROPOSAL REQUIRED: The user has reached readiness ({row.readiness_score}%) "
                     f"to advance from {current_stage['label']} to {next_stage['label']}! "
@@ -929,7 +1308,7 @@ class ProgressionPlugin(BasePlugin):
                     f"{next_stage['label']} advancement exam now."
                 )
 
-            elif row.phase == "test_proposed" and next_stage is not None:
+            elif not early_turn_handled and row.phase == "test_proposed" and next_stage is not None:
                 reply_cls = await classify_test_proposal_reply(
                     user_text=user_text,
                     provider_id=classifier_pid,
@@ -956,12 +1335,13 @@ class ProgressionPlugin(BasePlugin):
                     if delivery_mode == "interactive_multi_turn":
                         generated_exam["current_q_index"] = 0
                         generated_exam["collected_answers"] = {}
-                    row.active_test_json = generated_exam
+                    stored_exam = generated_exam
+                    _attach_active_test(row, stored_exam, replace_scopes={"stage"})
                     if delivery_mode == "interactive_multi_turn" and generated_exam.get("questions"):
                         q0 = generated_exam["questions"][0]
                         generated_exam = {**generated_exam, "questions": [q0]}
                         turn_directive = (
-                            f"EXAM ACCEPTED — QUESTION 1 OF {len(row.active_test_json['questions'])}: "
+                            f"EXAM ACCEPTED — QUESTION 1 OF {len(stored_exam['questions'])}: "
                             "Present ONLY Question 1 below without revealing answers."
                         )
                     else:
@@ -979,15 +1359,21 @@ class ProgressionPlugin(BasePlugin):
                     )
                     await db.commit()
 
-            elif row.phase == "test_in_progress" and generated_exam is None:
+            elif not early_turn_handled and row.phase == "test_in_progress" and generated_exam is None:
+                stage_exam = _select_phase_exam(
+                    row, expected_scopes={"stage"}, submitted_exam_id=submitted_exam_id
+                )
                 if detect_exam_cancel_request(user_text):
                     row.phase = "active"
-                    row.active_test_json = None
+                    if stage_exam is not None:
+                        _remove_active_test(row, exam_id=str(stage_exam.get("exam_id") or ""))
+                    else:
+                        _remove_active_test(row, scopes={"stage"})
                     row.cooldown_remaining = cooldown_turns
                     turn_directive = "The user cancelled the exam. Acknowledge warmly and resume normal practice."
                     await db.commit()
-                elif isinstance(row.active_test_json, dict) and row.active_test_json.get("questions"):
-                    exam_obj = dict(row.active_test_json)
+                elif stage_exam is not None:
+                    exam_obj = dict(stage_exam)
                     questions_all = list(exam_obj.get("questions") or [])
                     if (
                         exam_obj.get("delivery_mode") == "interactive_multi_turn"
@@ -1000,7 +1386,7 @@ class ProgressionPlugin(BasePlugin):
                         if qidx + 1 < len(questions_all):
                             exam_obj["collected_answers"] = collected
                             exam_obj["current_q_index"] = qidx + 1
-                            row.active_test_json = exam_obj
+                            _upsert_active_test(row, exam_obj)
                             next_q = questions_all[qidx + 1]
                             generated_exam = {**exam_obj, "questions": [next_q]}
                             turn_directive = (
@@ -1051,7 +1437,7 @@ class ProgressionPlugin(BasePlugin):
                             row.cooldown_remaining = cooldown_turns
 
                         row.phase = "active"
-                        row.active_test_json = None
+                        _remove_active_test(row, exam_id=str(stage_exam.get("exam_id") or ""))
                         row.last_evaluation_json = {"type": "exam", **result}
                         history_list = list(row.assessment_history_json or [])
                         history_list.append(
@@ -1107,8 +1493,19 @@ class ProgressionPlugin(BasePlugin):
                             f"Weak areas: {', '.join(result.get('weak_areas') or []) or 'None'}."
                             f"{plan_note}"
                         )
+                else:
+                    remaining_stage = _find_test_by_scope(_row_active_tests(row), {"stage"})
+                    if remaining_stage is not None:
+                        turn_directive = "That submission did not match the active stage exam. Invite the user to complete it below."
+                    else:
+                        # Phase drift recovery: clear a stuck stage-exam phase when no exam exists.
+                        row.phase = "active"
+                        _remove_active_test(row, scopes={"stage"})
+                        row.cooldown_remaining = cooldown_turns
+                        await db.commit()
+                        turn_directive = "No active stage exam was found. Resume normal practice warmly."
 
-            if last_exam_result is not None:
+            if last_exam_result is not None or early_turn_handled:
                 _skip_post_eval_keys.add(f"{pid}:{sid}")
 
             prog_ctx = build_progression_context(
@@ -1410,5 +1807,6 @@ class ProgressionPlugin(BasePlugin):
                     "progression_stage": prog.current_stage_id,
                     "progression_readiness": int(prog.readiness_score),
                     "progression_phase": prog.phase,
+                    "has_active_quiz": bool(_row_active_tests(prog)),
                 }
         return result

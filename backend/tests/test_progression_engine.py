@@ -1230,3 +1230,351 @@ def test_dual_llm_routes_fast_classifier_and_deep_planner(client, monkeypatch):
     assert ("eval", fast_prov["id"], deep_prov["id"]) in recorded_calls
 
 
+def test_active_exam_helpers_multi_stale_legacy_and_id_extraction():
+    from types import SimpleNamespace
+
+    from app.plugins.utilities.progression.plugin import (
+        _row_active_tests,
+        _select_phase_exam,
+    )
+    from app.plugins.utilities.progression.router import _client_active_exams
+
+    stage_exam = {
+        "exam_id": "stage-111111",
+        "exam_scope": "stage",
+        "title": "Stage Exam",
+        "questions": [
+            {"id": "q1", "type": "true_false", "prompt": "Stage item", "points": 10, "answer_key": True}
+        ],
+    }
+    practice1 = {
+        "exam_id": "practice-222222",
+        "exam_scope": "practice",
+        "title": "Practice One",
+        "questions": [
+            {"id": "q1", "type": "true_false", "prompt": "Practice item 1", "points": 10, "answer_key": True}
+        ],
+    }
+    practice2 = {
+        "exam_id": "practice-333333",
+        "exam_scope": "practice",
+        "title": "Practice Two",
+        "questions": [
+            {"id": "q1", "type": "true_false", "prompt": "Practice item 2", "points": 10, "answer_key": False}
+        ],
+    }
+
+    # Stale legacy single-slot stage exam is hidden once the session is no longer in a gated phase.
+    stale = SimpleNamespace(phase="active", active_tests_json=None, active_test_json=stage_exam)
+    assert _row_active_tests(stale) == []
+    assert _client_active_exams(stale) == []
+
+    # Legacy single-slot practice quiz stays visible in the active phase and is sanitized for clients.
+    legacy_practice = SimpleNamespace(phase="active", active_tests_json=None, active_test_json=practice1)
+    assert len(_row_active_tests(legacy_practice)) == 1
+    cleaned_legacy = _client_active_exams(legacy_practice)
+    assert len(cleaned_legacy) == 1
+    assert "answer_key" not in cleaned_legacy[0]["questions"][0]
+
+    # Multiple concurrent quizzes/exams are returned; gated phase scope sorts first.
+    multi = SimpleNamespace(
+        phase="test_in_progress",
+        active_tests_json=[practice1, practice2, stage_exam],
+        active_test_json=practice1,
+    )
+    cleaned_multi = _client_active_exams(multi)
+    assert [e["exam_id"] for e in cleaned_multi] == ["stage-111111", "practice-222222", "practice-333333"]
+    assert all("answer_key" not in q for e in cleaned_multi for q in e["questions"])
+
+    # Submission selecting a specific exam id must never grade a different scoped exam.
+    assert _select_phase_exam(multi, expected_scopes={"stage"}, submitted_exam_id="practice-222222") is None
+    assert _select_phase_exam(multi, expected_scopes={"stage"}, submitted_exam_id=None)["exam_id"] == "stage-111111"
+    assert (
+        _select_phase_exam(multi, expected_scopes={"stage"}, submitted_exam_id="stage-111111")["exam_id"]
+        == "stage-111111"
+    )
+
+    # Cancel-by-id and structured submission id extraction.
+    assert prog_eval.extract_cancel_exam_id("Cancel quiz practice-222222") == "practice-222222"
+    assert prog_eval.extract_cancel_exam_id("cancelar el examen practice-222222") == "practice-222222"
+    assert prog_eval.extract_cancel_exam_id("Cancel exam") is None
+    sub = f"{toolbox.SUBMISSION_PREFIX} " + json.dumps(
+        {"exam_id": "practice-222222", "answers": {"q1": True}}
+    )
+    assert toolbox.extract_submitted_exam_id(sub) == "practice-222222"
+    assert toolbox.extract_submitted_exam_id("just a normal message") is None
+
+    # Practice request detection does not hijack on-demand stage exam requests.
+    assert prog_eval.detect_practice_quiz_request("Quiz me on greetings") is True
+    assert prog_eval.detect_practice_quiz_request("Give me a practice quiz") is True
+    assert prog_eval.detect_practice_quiz_request("Hola, let's practice Spanish.") is False
+    assert prog_eval.detect_practice_quiz_request("I want to take the exam") is False
+    assert prog_eval.detect_on_demand_test_request("I want to take the exam") is True
+
+
+def test_multiple_concurrent_quizzes_cancel_by_id_and_graded_persistence(client, monkeypatch):
+    prov = client.post(
+        "/api/v1/providers",
+        json={
+            "name": "Multi Quiz Mock LLM",
+            "plugin_type": "llm",
+            "plugin_subtype": "openai_provider",
+            "config": {"base_url": "http://mock-multiquiz/v1", "model": "mock-gpt", "api_key": "k"},
+        },
+    ).json()
+
+    pipe = _create_progression_pipeline(
+        client,
+        prov["id"],
+        "spanish-multi-quiz",
+        {
+            "stages_json": default_stages_json("cefr_language"),
+            "enable_welcome_test": False,
+            "enable_step_plan": False,
+            "default_advancement_mode": "test_gated",
+            "allow_on_demand_test": True,
+            "test_pass_score": 75,
+        },
+    )
+
+    def _quiz_questions(label: str):
+        return {
+            "title": f"{label} Quiz",
+            "instructions": "Answer both items.",
+            "questions": [
+                {"id": "q1", "type": "true_false", "prompt": f"{label}: 'Hola' means hello.", "points": 50, "correct_answer": True},
+                {"id": "q2", "type": "true_false", "prompt": f"{label}: 'Adiós' means goodbye.", "points": 50, "correct_answer": True},
+            ],
+        }
+
+    def handler(kind, url, body):
+        sys_msg = next((m["content"] for m in body.get("messages", []) if m["role"] == "system"), "")
+        if "objective progression evaluator" in sys_msg:
+            return _FakeResponse(
+                200,
+                json_data={
+                    "choices": [
+                        {
+                            "message": {
+                                "content": json.dumps(
+                                    {
+                                        "readiness_score": 5,
+                                        "completed_milestones": [],
+                                        "decision": "stay",
+                                        "demonstrated_stage_id": "A1",
+                                        "confidence": 0.5,
+                                        "strengths": [],
+                                        "weak_areas": [],
+                                        "reasoning": "Still practicing.",
+                                    }
+                                )
+                            }
+                        }
+                    ]
+                },
+            )
+        if "self-contained practice quiz" in sys_msg:
+            return _FakeResponse(
+                200,
+                json_data={"choices": [{"message": {"content": json.dumps(_quiz_questions("Practice"))}}]},
+            )
+        if "expert assessment designer" in sys_msg:
+            return _FakeResponse(
+                200,
+                json_data={"choices": [{"message": {"content": json.dumps(_quiz_questions("Stage"))}}]},
+            )
+        return _FakeResponse(200, json_data={"choices": [{"message": {"content": "Tutor reply"}}]})
+
+    async def _fake_client():
+        return _MockHttpClient(handler)
+
+    monkeypatch.setattr(openai_mod, "_get_shared_client", _fake_client)
+    sess = "multi-quiz-user"
+
+    def _state():
+        return client.get(
+            "/api/v1/progression", params={"pipeline_id": pipe["id"], "session_key": sess}
+        ).json()["state"]
+
+    def _say(content: str):
+        r = client.post(
+            "/v1/chat/completions",
+            headers={"X-Session-Id": sess},
+            json={"model": "spanish-multi-quiz", "stream": False, "messages": [{"role": "user", "content": content}]},
+        )
+        assert r.status_code == 200
+
+    # Turn 1 initializes the progression record in the active phase.
+    _say("Hola, let's practice Spanish.")
+    st = _state()
+    assert st["phase"] == "active"
+    assert st["active_exams"] == []
+    assert st["active_exam"] is None
+
+    # Two standalone practice quizzes stack concurrently without changing the phase or stage.
+    _say("Quiz me on Spanish greetings")
+    st = _state()
+    assert st["phase"] == "active"
+    assert len(st["active_exams"]) == 1
+    assert st["active_exams"][0]["exam_scope"] == "practice"
+    quiz_a = st["active_exams"][0]["exam_id"]
+
+    _say("Give me another practice quiz on Spanish verbs")
+    st = _state()
+    assert st["phase"] == "active"
+    assert len(st["active_exams"]) == 2
+    quiz_ids = {e["exam_id"] for e in st["active_exams"]}
+    assert quiz_a in quiz_ids
+    assert all(e["exam_scope"] == "practice" for e in st["active_exams"])
+    assert {e["title"] for e in st["active_exams"]}
+
+    # On-demand stage exam adds a gated exam while keeping practice quizzes stacked.
+    _say("I want to take the exam")
+    st = _state()
+    assert st["phase"] == "test_in_progress"
+    assert len(st["active_exams"]) == 3
+    stage_exam = next(e for e in st["active_exams"] if e["exam_scope"] == "stage")
+    stage_id = stage_exam["exam_id"]
+    assert st["active_exam"]["exam_id"] == stage_id  # phase-matching exam is primary legacy slot
+
+    # A practice quiz requested while the gated exam is active stacks without disturbing it.
+    _say("Quiz me on ser and estar")
+    st = _state()
+    assert st["phase"] == "test_in_progress"
+    assert len(st["active_exams"]) == 4
+    practice_ids = [e["exam_id"] for e in st["active_exams"] if e["exam_scope"] == "practice"]
+    assert stage_id in {e["exam_id"] for e in st["active_exams"]}
+    assert len(set(practice_ids)) == 3
+
+    # Cancel one specific practice quiz by id; gated exam and other practice quizzes stay active.
+    _say(f"Cancel quiz {quiz_a}")
+    st = _state()
+    assert st["phase"] == "test_in_progress"
+    remaining_ids = {e["exam_id"] for e in st["active_exams"]}
+    assert quiz_a not in remaining_ids
+    assert stage_id in remaining_ids
+    assert len(st["active_exams"]) == 3
+
+    # Grading a practice quiz during a gated exam leaves the phase and stage exam intact.
+    practice_id = practice_ids[-1]
+    sub_practice = f"{toolbox.SUBMISSION_PREFIX} " + json.dumps(
+        {"exam_id": practice_id, "answers": {"q1": True, "q2": True}}
+    )
+    _say(sub_practice)
+    st = _state()
+    assert st["phase"] == "test_in_progress"
+    assert st["current_stage_id"] == "A1"
+    assert stage_id in {e["exam_id"] for e in st["active_exams"]}
+    assert practice_id not in {e["exam_id"] for e in st["active_exams"]}
+    assert st["last_evaluation"]["type"] == "practice_quiz"
+    assert st["last_evaluation"]["verdict"] == "practice_passed"
+    assert st["last_evaluation"]["exam_id"] == practice_id
+    assert st["assessment_history"][-1]["type"] == "practice_quiz"
+
+    # Submitting the stage exam by id grades it, promotes, clears it, and leaves remaining practice quiz.
+    sub_stage = f"{toolbox.SUBMISSION_PREFIX} " + json.dumps(
+        {"exam_id": stage_id, "answers": {"q1": True, "q2": True}}
+    )
+    _say(sub_stage)
+    st = _state()
+    assert st["phase"] == "active"
+    assert st["current_stage_id"] == "A2"
+    assert st["last_evaluation"]["type"] == "exam"
+    assert st["last_evaluation"]["verdict"] == "promote"
+    assert stage_id not in {e["exam_id"] for e in st["active_exams"]}
+    assert all(e["exam_scope"] == "practice" for e in st["active_exams"])
+    assert len(st["active_exams"]) == 1
+    remaining_quiz = st["active_exams"][0]["exam_id"]
+
+    # Submitting the last practice quiz with wrong answers grades practice_failed and removes it only.
+    sub_fail = f"{toolbox.SUBMISSION_PREFIX} " + json.dumps(
+        {"exam_id": remaining_quiz, "answers": {"q1": False, "q2": False}}
+    )
+    _say(sub_fail)
+    st = _state()
+    assert st["phase"] == "active"
+    assert st["current_stage_id"] == "A2"
+    assert st["active_exams"] == []
+    assert st["last_evaluation"]["type"] == "practice_quiz"
+    assert st["last_evaluation"]["verdict"] == "practice_failed"
+    assert st["last_evaluation"]["exam_id"] == remaining_quiz
+
+
+def test_stale_gated_phase_recovers_after_normal_turn(client, monkeypatch):
+    prov = client.post(
+        "/api/v1/providers",
+        json={
+            "name": "Stale Phase Mock LLM",
+            "plugin_type": "llm",
+            "plugin_subtype": "openai_provider",
+            "config": {"base_url": "http://mock-stale/v1", "model": "mock-gpt", "api_key": "k"},
+        },
+    ).json()
+
+    pipe = _create_progression_pipeline(
+        client,
+        prov["id"],
+        "spanish-stale-phase",
+        {
+            "stages_json": default_stages_json("cefr_language"),
+            "enable_welcome_test": False,
+            "enable_step_plan": False,
+            "default_advancement_mode": "test_gated",
+        },
+    )
+
+    def handler(kind, url, body):
+        sys_msg = next((m["content"] for m in body.get("messages", []) if m["role"] == "system"), "")
+        if "objective progression evaluator" in sys_msg:
+            return _FakeResponse(
+                200,
+                json_data={
+                    "choices": [
+                        {
+                            "message": {
+                                "content": json.dumps(
+                                    {
+                                        "readiness_score": 5,
+                                        "completed_milestones": [],
+                                        "decision": "stay",
+                                        "demonstrated_stage_id": "A1",
+                                    }
+                                )
+                            }
+                        }
+                    ]
+                },
+            )
+        return _FakeResponse(200, json_data={"choices": [{"message": {"content": "Tutor reply"}}]})
+
+    async def _fake_client():
+        return _MockHttpClient(handler)
+
+    monkeypatch.setattr(openai_mod, "_get_shared_client", _fake_client)
+    sess = "stale-phase-user"
+
+    # Force a gated phase with no active exam to simulate stale persisted state.
+    r = client.put(
+        "/api/v1/progression",
+        params={"pipeline_id": pipe["id"], "session_key": sess},
+        json={"phase": "test_in_progress", "readiness_score": 90},
+    )
+    assert r.status_code == 200
+    assert r.json()["state"]["phase"] == "test_in_progress"
+    assert r.json()["state"]["active_exam"] is None
+    assert r.json()["state"]["active_exams"] == []
+
+    # The next normal turn must recover the session instead of leaving it stuck in the gated phase.
+    resp = client.post(
+        "/v1/chat/completions",
+        headers={"X-Session-Id": sess},
+        json={"model": "spanish-stale-phase", "stream": False, "messages": [{"role": "user", "content": "Let's continue practicing."}]},
+    )
+    assert resp.status_code == 200
+    st = client.get(
+        "/api/v1/progression", params={"pipeline_id": pipe["id"], "session_key": sess}
+    ).json()["state"]
+    assert st["phase"] == "active"
+    assert st["active_exam"] is None
+
+

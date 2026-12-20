@@ -581,25 +581,35 @@ async def execute_chat_completions(
             metadata_json: Optional[Dict[str, Any]] = None
             if "[OPENPIPE_EXAM_SUBMISSION]" in raw_user_text:
                 try:
-                    from app.plugins.utilities.progression.models import ProgressionState
+                    from app.plugins.utilities.progression.exam_toolbox import extract_submitted_exam_id
+                    from app.plugins.utilities.progression.models import ProgressionRecord
 
+                    submitted_exam_id = extract_submitted_exam_id(raw_user_text)
                     async with AsyncSessionLocal() as prog_db:
                         prog_row = (
                             await prog_db.execute(
-                                select(ProgressionState).where(
-                                    ProgressionState.pipeline_id == route.pipeline.id,
-                                    ProgressionState.session_key == persisted_session_id,
+                                select(ProgressionRecord).where(
+                                    ProgressionRecord.pipeline_id == route.pipeline.id,
+                                    ProgressionRecord.session_key == persisted_session_id,
                                 )
                             )
                         ).scalar_one_or_none()
-                        if prog_row and isinstance(prog_row.state_json, dict):
-                            last_eval = prog_row.state_json.get("last_evaluation")
-                            if isinstance(last_eval, dict) and last_eval.get("type") in (
+                        if prog_row and isinstance(prog_row.last_evaluation_json, dict):
+                            last_eval = prog_row.last_evaluation_json
+                            eval_type = last_eval.get("type")
+                            eval_exam_id = str(last_eval.get("exam_id") or "").strip()
+                            matches_exam = (
+                                not submitted_exam_id
+                                or not eval_exam_id
+                                or submitted_exam_id == eval_exam_id
+                            )
+                            if eval_type in (
                                 "exam",
                                 "welcome_placement",
                                 "step_test",
                                 "step_check",
-                            ):
+                                "practice_quiz",
+                            ) and matches_exam:
                                 metadata_json = {"exam_result": last_eval}
                 except Exception as exc:
                     logger.debug("Could not attach exam_result metadata to persisted message: %s", exc)

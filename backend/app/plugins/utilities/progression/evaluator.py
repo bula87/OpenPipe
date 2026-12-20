@@ -38,8 +38,24 @@ _ON_DEMAND_RE = re.compile(
     re.IGNORECASE,
 )
 _CANCEL_EXAM_RE = re.compile(
-    r"\b(cancel\s+(the\s+)?(exam|test)|stop\s+(the\s+)?(exam|test)|abort\s+(the\s+)?(exam|test)|"
-    r"quit\s+(the\s+)?(exam|test)|cancelar\s+(el\s+)?examen)\b",
+    r"\b(cancel\s+(the\s+)?(exam|test|quiz)|stop\s+(the\s+)?(exam|test|quiz)|abort\s+(the\s+)?(exam|test|quiz)|"
+    r"quit\s+(the\s+)?(exam|test|quiz)|cancelar\s+(el\s+)?examen)\b",
+    re.IGNORECASE,
+)
+_CANCEL_EXAM_ID_RE = re.compile(
+    r"\b(?:cancel\s+(?:the\s+)?(?:exam|test|quiz)|cancelar\s+(?:el\s+)?examen)\s+"
+    r"((?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{3,})\b",
+    re.IGNORECASE,
+)
+_PRACTICE_QUIZ_RE = re.compile(
+    r"\b(?:quiz\s+me|give\s+me\s+(?:a\s+|another\s+|some\s+|the\s+)?(?:quick\s+|short\s+|practice\s+|extra\s+|more\s+)?(?:quiz|exercises?|drill)|"
+    r"(?:another|more|extra|new|practice|quick|short)\s+(?:quiz|exercise|exercises|drill|drills)|"
+    r"let'?s\s+(?:do\s+)?(?:a\s+)?(?:quick\s+|short\s+)?(?:quiz|drill)|"
+    r"practice\s+(?:quiz|exercise|exercises|drill)|drill\s+me|"
+    r"test\s+me\s+(?:on|with)\s+(?!this\s+step|the\s+current\s+step)|"
+    r"sprawdz\s+mnie|daj\s+mi\s+(?:krotki\s+|szybki\s+|jeszcze\s+)?(?:quiz|test|[ćc]wiczeni)|"
+    r"zr[oó]b\s+mi\s+quiz|(?:jeszcze|wi[eę]cej)\s+[ćc]wicze[nń]|"
+    r"hazme\s+un\s+(?:quiz|test)|practiquemos|dame\s+un\s+(?:quiz|ejercicio)|m[aá]s\s+ejercicios)\b",
     re.IGNORECASE,
 )
 
@@ -50,6 +66,19 @@ def detect_on_demand_test_request(user_text: str) -> bool:
 
 def detect_exam_cancel_request(user_text: str) -> bool:
     return bool(_CANCEL_EXAM_RE.search(user_text or ""))
+
+
+def extract_cancel_exam_id(user_text: str) -> Optional[str]:
+    m = _CANCEL_EXAM_ID_RE.search(user_text or "")
+    return m.group(1).strip() if m else None
+
+
+def detect_practice_quiz_request(user_text: str) -> bool:
+    """Detect explicit requests for an additional/standalone interactive practice quiz or exercises."""
+    text = (user_text or "").strip()
+    if not text or "[OPENPIPE_EXAM_SUBMISSION]" in text:
+        return False
+    return bool(_PRACTICE_QUIZ_RE.search(text))
 
 
 def resolve_stage_advancement_mode(stage: Dict[str, Any], default_mode: str) -> str:
@@ -743,6 +772,107 @@ async def grade_step_skip_exam(
         "new_stage_label": current_stage["label"],
         "feedback_summary": feedback_summary,
         "weak_areas": weak_areas[:3],
+        "question_breakdown": breakdown,
+        "graded_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+async def grade_practice_quiz(
+    *,
+    provider_id: str,
+    failover_provider_id: Optional[str],
+    exam: Dict[str, Any],
+    user_text: str,
+    current_stage: Dict[str, Any],
+    next_stage: Optional[Dict[str, Any]] = None,
+    config: Optional[Dict[str, Any]] = None,
+    explanation_language: str = "English",
+    ignore_accents: bool = False,
+    client_mode: str = "openai_api",
+) -> Dict[str, Any]:
+    """Grade a standalone interactive practice quiz without altering stage progression."""
+    cfg = config or {}
+    pass_score = max(1, min(100, int(cfg.get("practice_pass_score") or cfg.get("step_test_pass_score") or 70)))
+    structured = parse_structured_submission(user_text)
+    breakdown: List[Dict[str, Any]] = []
+    weak_areas: List[str] = []
+    feedback_summary = ""
+
+    if structured is not None:
+        obj_scored, subj_items = score_objective_questions(exam, structured)
+        breakdown.extend(obj_scored)
+        if subj_items and provider_id:
+            llm_subj = await _grade_subjective_items_with_llm(
+                provider_id=provider_id,
+                failover_provider_id=failover_provider_id,
+                current_stage=current_stage,
+                next_stage=next_stage or current_stage,
+                subj_items=subj_items,
+                explanation_language=explanation_language,
+                ignore_accents=ignore_accents,
+            )
+            breakdown.extend(llm_subj.get("items") or [])
+            weak_areas.extend(llm_subj.get("weak_areas") or [])
+            feedback_summary = llm_subj.get("feedback_summary") or ""
+        elif subj_items:
+            for item in subj_items:
+                answered = bool(item.get("user_answer"))
+                earned = item["max_points"] if answered else 0
+                breakdown.append(
+                    {
+                        "id": item["id"],
+                        "type": item["type"],
+                        "prompt": item["prompt"],
+                        "earned_points": earned,
+                        "max_points": item["max_points"],
+                        "correct": answered,
+                        "user_answer": item.get("user_answer", ""),
+                        "expected_answer": item.get("sample_answer", ""),
+                        "note": "Recorded response." if answered else "No answer provided.",
+                    }
+                )
+        total_max = sum(max(1, int(b.get("max_points") or 10)) for b in breakdown) or 1
+        total_earned = sum(max(0, int(b.get("earned_points") or 0)) for b in breakdown)
+        score = max(0, min(100, round((total_earned / total_max) * 100)))
+        if not weak_areas:
+            weak_areas = [b["prompt"][:80] for b in breakdown if not b.get("correct")][:3]
+        if not feedback_summary:
+            correct_cnt = sum(1 for b in breakdown if b.get("correct"))
+            feedback_summary = f"Practice quiz scored {score}/100 ({correct_cnt}/{len(breakdown)} items fully correct)."
+    else:
+        llm_res = await _grade_plaintext_exam_with_llm(
+            provider_id=provider_id,
+            failover_provider_id=failover_provider_id,
+            exam=exam,
+            user_text=user_text,
+            current_stage=current_stage,
+            next_stage=next_stage or current_stage,
+            evaluation_rules=str(cfg.get("evaluation_rules") or ""),
+            explanation_language=explanation_language,
+            ignore_accents=ignore_accents,
+        )
+        score = max(0, min(100, int(llm_res.get("score") or 0)))
+        breakdown = llm_res.get("question_breakdown") or []
+        weak_areas = llm_res.get("weak_areas") or []
+        feedback_summary = llm_res.get("feedback_summary") or f"Practice quiz scored {score}/100."
+
+    passed = score >= pass_score
+    return {
+        "type": "practice_quiz",
+        "exam_id": exam.get("exam_id"),
+        "exam_title": exam.get("title", "Practice Quiz"),
+        "score": score,
+        "pass_score": pass_score,
+        "passed": passed,
+        "verdict": "practice_passed" if passed else "practice_failed",
+        "step_index": exam.get("step_index"),
+        "step_title": exam.get("step_title"),
+        "previous_stage_id": current_stage["id"],
+        "previous_stage_label": current_stage["label"],
+        "new_stage_id": current_stage["id"],
+        "new_stage_label": current_stage["label"],
+        "feedback_summary": feedback_summary,
+        "weak_areas": weak_areas[:4],
         "question_breakdown": breakdown,
         "graded_at": datetime.now(timezone.utc).isoformat(),
     }
