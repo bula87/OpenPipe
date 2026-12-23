@@ -77,6 +77,21 @@ class OutputCriticPlugin(BasePlugin):
             ],
         )
 
+    @classmethod
+    def validate_node_config(
+        cls,
+        node_type_id: str,
+        config: dict,
+        context: dict,
+    ) -> list:
+        if node_type_id == "output_critic" and not str((config or {}).get("critic_provider_id") or "").strip():
+            return [{
+                "code": "MISSING_AUX_PROVIDER",
+                "severity": "warning",
+                "message": "Select a Critic LLM Provider.",
+            }]
+        return []
+
     async def execute_node(
         self,
         node_type_id: str,

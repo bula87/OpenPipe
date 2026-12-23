@@ -27,6 +27,7 @@ def build_progression_manifest() -> PluginManifest:
                 ),
                 node_class="native",
                 placement="middle",
+                ui_stage="preparing",
                 ui_category="Context",
                 icon="trending-up",
                 color="amber",

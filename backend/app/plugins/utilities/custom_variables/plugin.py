@@ -76,6 +76,11 @@ class CustomVariablesPlugin(BasePlugin):
             ],
         )
 
+    @classmethod
+    def get_static_context(cls, config: Dict[str, Any]) -> Dict[str, Any]:
+        parsed = _parse_vars(str(config.get("variables") or ""))
+        return {"system_variables": parsed} if parsed else {}
+
     async def execute_node(
         self,
         node_type_id: str,

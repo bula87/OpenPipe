@@ -6,7 +6,7 @@ FRONTEND_DIR := frontend
 install:
 	python3 -m venv $(BACKEND_DIR)/.venv
 	$(BACKEND_DIR)/.venv/bin/pip install --upgrade pip
-	$(BACKEND_DIR)/.venv/bin/pip install -r $(BACKEND_DIR)/requirements.txt
+	$(BACKEND_DIR)/.venv/bin/pip install -r $(BACKEND_DIR)/requirements-dev.txt
 	cd $(FRONTEND_DIR) && npm install
 
 dev-backend:
@@ -20,7 +20,7 @@ test:
 	cd $(FRONTEND_DIR) && npm run test
 
 test-docker:
-	docker run --rm -e PYTHONPATH=/app -v $(CURDIR)/$(BACKEND_DIR)/tests:/app/tests openpipe-backend pytest -v
+	docker run --rm -e PYTHONPATH=/app -v $(CURDIR)/$(BACKEND_DIR)/tests:/app/tests openpipe-backend sh -c "pip install --no-cache-dir pytest pytest-asyncio && pytest -v"
 	cd $(FRONTEND_DIR) && npm run test
 
 lint:

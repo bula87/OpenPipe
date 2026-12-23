@@ -8,12 +8,19 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
-import re
+import time
 import uuid
 from typing import Any, Dict, List, Optional
 
 import httpx
 
+from app.core.contracts import CAP_STUDIO_TTS
+from app.core.events import stream_event_bus
+from app.core.outbound_http import make_safe_async_client
+from app.core.provider_http import (
+    fetch_models_from_upstream,
+    format_http_error_detail,
+)
 from app.core.protocol import (
     PayloadFormat,
     PipelineMessage,
@@ -22,6 +29,7 @@ from app.core.protocol import (
     is_pipeline_error_text,
 )
 from app.core.security import decrypt_secret, validate_outbound_url
+from app.core.text import strip_markdown_for_speech
 from app.core.trace import get_current_trace
 from app.engine.concurrency import provider_gate
 from app.plugins.base import BasePlugin
@@ -62,7 +70,7 @@ _TTS_LANGUAGES = [
 async def _get_client() -> httpx.AsyncClient:
     global _shared_client
     if _shared_client is None or _shared_client.is_closed:
-        _shared_client = httpx.AsyncClient(
+        _shared_client = make_safe_async_client(
             timeout=httpx.Timeout(connect=10.0, read=_DEFAULT_TIMEOUT, write=15.0, pool=10.0),
             limits=httpx.Limits(max_connections=20, max_keepalive_connections=10, keepalive_expiry=120),
         )
@@ -84,72 +92,16 @@ def _is_retryable_exc(exc: BaseException) -> bool:
     return False
 
 
-_LANG_TAG_KEEP = "en|pl|es|de|fr|it|pt|ru|ja|ko|zh"
-_NON_LANG_HTML_RE = re.compile(
-    rf"</?(?!(?:lang(?::(?:{_LANG_TAG_KEEP}))?|(?:{_LANG_TAG_KEEP}))\b)[a-zA-Z][^>]*>",
-    re.IGNORECASE,
-)
-_TABLE_SEP_LINE_RE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?\s*$")
-_EMOJI_RE = re.compile(
-    "["
-    "\U0001F300-\U0001FAFF"
-    "\U00002600-\U000027BF"
-    "\U0000FE0F"
-    "]+",
-    flags=re.UNICODE,
-)
-
-
-def strip_markdown_for_speech(text: str) -> str:
-    """Clean markdown formatting, tables, and emojis so spoken output sounds natural while preserving <lang> tags."""
-    if not text:
-        return ""
-    s = text.replace("\r\n", "\n")
-    # Drop fenced code blocks
-    s = re.sub(r"```[\s\S]*?```", " ", s)
-    # Convert Markdown tables cleanly: drop separator lines (|---|---|) and join row cells with " — "
-    cleaned_lines = []
-    raw_lines = s.split("\n")
-    for idx, line in enumerate(raw_lines):
-        if _TABLE_SEP_LINE_RE.match(line):
-            continue
-        if "|" in line:
-            # Drop the table header row immediately preceding a |---|---| separator (e.g. "| Hiszpański | Polski |")
-            if idx + 1 < len(raw_lines) and _TABLE_SEP_LINE_RE.match(raw_lines[idx + 1]):
-                continue
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
-            cells = [c for c in cells if c]
-            cleaned_lines.append(" — ".join(cells))
-        else:
-            cleaned_lines.append(line)
-    s = "\n".join(cleaned_lines)
-    # Replace markdown links [label](url) -> label and images ![alt](url) -> alt
-    s = re.sub(r"!\[([^\]]*)\]\([^)]+\)", r"\1", s)
-    s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
-    # Inline code `code` -> code
-    s = re.sub(r"`([^`]+)`", r"\1", s)
-    # Headings, blockquotes, list bullets
-    s = re.sub(r"(?m)^\s{0,3}#{1,6}\s+", "", s)
-    s = re.sub(r"(?m)^\s*>\s?", "", s)
-    s = re.sub(r"(?m)^\s*[-*+]\s+", "", s)
-    # Bold / italic / strikethrough markers
-    s = re.sub(r"(\*\*|__|\*|_|~~)", "", s)
-    # Horizontal rules
-    s = re.sub(r"(?m)^\s*[-*_]{3,}\s*$", "", s)
-    # Strip non-language HTML tags (like <em>, <br>, <b>) while keeping <es>...</es> / <lang:xx>...</lang>
-    s = _NON_LANG_HTML_RE.sub("", s)
-    # Strip emojis & dingbats so TTS does not read symbols or glitch
-    s = _EMOJI_RE.sub("", s)
-    # Replace any remaining stray pipe symbols
-    s = s.replace("|", ", ")
-    # Collapse whitespace
-    s = re.sub(r"[ \t]+", " ", s)
-    s = re.sub(r"\n{3,}", "\n\n", s)
-    return s.strip()
-
-
 class OpenAITTSPlugin(BasePlugin):
     """OpenAI-compatible Text-to-Speech provider with Primary + Failover execution."""
+
+    @classmethod
+    def get_capability(cls, name: str) -> Any:
+        if name == CAP_STUDIO_TTS:
+            from .router import StudioTtsCapability
+
+            return StudioTtsCapability()
+        return None
 
     @classmethod
     def get_manifest(cls) -> PluginManifest:
@@ -201,6 +153,7 @@ class OpenAITTSPlugin(BasePlugin):
                 name="Text-to-Speech (TTS)",
                 node_class="dependent",
                 placement="middle",
+                roles=["media_tts", "provider_capability"],
                 ui_category="AI Models",
                 icon="volume-2",
                 color="orange",
@@ -311,6 +264,59 @@ class OpenAITTSPlugin(BasePlugin):
     @classmethod
     async def on_app_shutdown(cls) -> None:
         await close_shared_client()
+
+    @classmethod
+    async def fetch_provider_models(cls, base_url: str, api_key: str) -> Optional[Dict[str, Any]]:
+        return await fetch_models_from_upstream(base_url, api_key)
+
+    @classmethod
+    async def test_provider_connection(cls, config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        base_url = str(config.get("base_url") or "https://api.openai.com/v1").rstrip("/")
+        api_key = decrypt_secret(str(config.get("api_key") or ""))
+        model = str(config.get("model") or "")
+        try:
+            validate_outbound_url(base_url)
+        except ValueError as exc:
+            return {"ok": False, "latency_ms": 0.0, "message": f"URL blocked by security policy: {exc}"}
+        headers: Dict[str, str] = {}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        t0 = time.perf_counter()
+        timeout_secs = 60.0
+        try:
+            async with make_safe_async_client(timeout=timeout_secs) as client:
+                resp = await client.post(
+                    f"{base_url}/audio/speech",
+                    headers={**headers, "Content-Type": "application/json"},
+                    json={"model": model, "input": "OK", "voice": "alloy", "response_format": "wav"},
+                )
+                resp.raise_for_status()
+                ms = round((time.perf_counter() - t0) * 1000.0, 1)
+                extra = f" • {len(resp.content) / 1024:.1f} KB audio"
+                return {
+                    "ok": True,
+                    "latency_ms": ms,
+                    "status_code": resp.status_code,
+                    "message": f"Connected to {model} ({ms} ms{extra})",
+                }
+        except httpx.TimeoutException:
+            ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            return {
+                "ok": False,
+                "latency_ms": ms,
+                "message": f"Timed out after {int(timeout_secs)}s — model may still be loading into GPU memory. Try again.",
+            }
+        except httpx.HTTPStatusError as exc:
+            ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            detail = ""
+            try:
+                detail = format_http_error_detail(exc.response.json())
+            except Exception:
+                pass
+            return {"ok": False, "latency_ms": ms, "message": f"HTTP {exc.response.status_code}{detail}"}
+        except Exception as exc:
+            ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            return {"ok": False, "latency_ms": ms, "message": str(exc).strip() or type(exc).__name__}
 
     @staticmethod
     async def synthesize_text(
@@ -515,11 +521,7 @@ class OpenAITTSPlugin(BasePlugin):
 
                 req_id = str(last_ctx.get("request_id") or "")
                 if req_id:
-                    from app.plugins.endpoints.openai_api.plugin import OpenAIApiPlugin
-
-                    bridge = OpenAIApiPlugin.get_bridge(req_id)
-                    if bridge is not None:
-                        await bridge.push_stage("synthesizing")
+                    await stream_event_bus.emit_stage(req_id, "synthesizing")
 
                 tts_tagged = last_ctx.get("tts_tagged_text")
                 audio_obj, tts_err, _summary = await self.synthesize_text(
@@ -580,11 +582,7 @@ class OpenAITTSPlugin(BasePlugin):
 
         req_id = str(ctx.get("request_id") or "")
         if req_id:
-            from app.plugins.endpoints.openai_api.plugin import OpenAIApiPlugin
-
-            bridge = OpenAIApiPlugin.get_bridge(req_id)
-            if bridge is not None:
-                await bridge.push_stage("synthesizing")
+            await stream_event_bus.emit_stage(req_id, "synthesizing")
 
         caller_audio = ctx.get("audio_params") if isinstance(ctx.get("audio_params"), dict) else {}
         tts_tagged = ctx.get("tts_tagged_text")

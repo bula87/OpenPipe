@@ -3,18 +3,37 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any
-
-import httpx
 
 from app.core.llm_context import merge_llm_context
 from app.core.llm_prompt import render_template
+from app.core.outbound_http import make_safe_async_client
 from app.core.protocol import PayloadFormat, PipelineMessage, StreamType
 from app.core.security import validate_outbound_url
 from app.plugins.base import BasePlugin
 from app.schemas.plugin import IOPortDecl, LlmContextContribution, NodeManifest, PluginManifest
 
 logger = logging.getLogger(__name__)
+
+
+def _redact_url(url: str) -> str:
+    """Strip credentials, query and fragment before logging or surfacing a URL."""
+    try:
+        from urllib.parse import urlsplit, urlunsplit
+
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        if parts.port:
+            host = f"{host}:{parts.port}"
+        return urlunsplit((parts.scheme, host, parts.path, "", ""))
+    except Exception:
+        return url.split("?", 1)[0].split("#", 1)[0]
+
+
+def _public_error_text(exc: Exception) -> str:
+    """Return a safe, concise error category without leaking upstream bodies/URLs."""
+    return type(exc).__name__
 
 
 def _extract_json_path(obj: Any, path: str) -> Any:
@@ -129,25 +148,30 @@ class ExternalApiCallerPlugin(BasePlugin):
                 req_kwargs["content"] = raw_body
 
         result_val: Any = ""
+        safe_url = _redact_url(url)
+        t0 = time.perf_counter()
         try:
             validate_outbound_url(url)
-            async with httpx.AsyncClient(follow_redirects=False) as client:
+            async with make_safe_async_client(timeout=timeout) as client:
                 resp = await client.request(method, url, **req_kwargs)
                 resp.raise_for_status()
+                # Cap upstream response body to avoid memory exhaustion on huge payloads.
+                raw_text = resp.text[:64_000]
                 extract_path = str(config.get("extract_path") or "").strip()
                 if extract_path:
-                    result_val = _extract_json_path(resp.json(), extract_path)
+                    result_val = _extract_json_path(json.loads(raw_text), extract_path)
                 else:
-                    result_val = resp.text[:4000]
+                    result_val = raw_text[:4000]
         except Exception as exc:
-            logger.warning("External API Caller (%s %s) failed: %s", method, url, exc)
-            result_val = f"[External API error: {exc}]"
+            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            logger.warning("External API Caller (%s %s) failed after %sms: %s", method, safe_url, elapsed_ms, type(exc).__name__)
+            result_val = f"[External API error: {_public_error_text(exc)}]"
 
         mode = str(config.get("output_mode") or "context_custom")
         if mode == "context_custom":
             key = str(config.get("output_key") or "api_result").strip() or "api_result"
             new_ctx = merge_llm_context(msg, custom={key: result_val})
-            new_ctx["trace_summary"] = f"{method} {url[:50]} → custom.{key}"
+            new_ctx["trace_summary"] = f"{method} {safe_url[:50]} → custom.{key}"
             return PipelineMessage(
                 session_id=msg.session_id,
                 source_node_id=config.get("node_id", "external_api_caller"),
@@ -164,5 +188,5 @@ class ExternalApiCallerPlugin(BasePlugin):
             format=PayloadFormat.TEXT,
             stream_type=StreamType.NONE,
             data=out_text,
-            context={**(msg.context or {}), "trace_summary": f"{method} {url[:50]} ({len(out_text)} chars)"},
+            context={**(msg.context or {}), "trace_summary": f"{method} {safe_url[:50]} ({len(out_text)} chars)"},
         )

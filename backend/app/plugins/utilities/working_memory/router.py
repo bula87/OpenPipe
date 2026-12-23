@@ -65,10 +65,22 @@ async def clear_working_memory(body: ClearRequest, db: AsyncSession = Depends(ge
     if not key:
         return {"deleted_messages": 0, "deleted_summaries": 0}
     if body.pipeline_id and not body.session_id and not body.session_key:
-        # Clear all sessions belonging to this pipeline
-        prefix = f"pipeline:{body.pipeline_id}"
-        m_res = await db.execute(delete(WorkingMemoryMessage).where(WorkingMemoryMessage.session_key.like(f"{prefix}%")))
-        s_res = await db.execute(delete(WorkingMemorySummary).where(WorkingMemorySummary.session_key.like(f"{prefix}%")))
+        # Clear all sessions belonging to this pipeline (including its pipeline-global bucket)
+        base = f"pipeline:{body.pipeline_id}"
+        escaped = _escape_like_prefix(base)
+        pattern = escaped + ":%"
+        m_res = await db.execute(
+            delete(WorkingMemoryMessage).where(
+                (WorkingMemoryMessage.session_key == base)
+                | WorkingMemoryMessage.session_key.like(pattern, escape="\\")
+            )
+        )
+        s_res = await db.execute(
+            delete(WorkingMemorySummary).where(
+                (WorkingMemorySummary.session_key == base)
+                | WorkingMemorySummary.session_key.like(pattern, escape="\\")
+            )
+        )
     else:
         m_res = await db.execute(delete(WorkingMemoryMessage).where(WorkingMemoryMessage.session_key == key))
         s_res = await db.execute(delete(WorkingMemorySummary).where(WorkingMemorySummary.session_key == key))

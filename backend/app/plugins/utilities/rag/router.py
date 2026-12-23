@@ -15,10 +15,11 @@ from pypdf import PdfReader
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.contracts import CAP_EMBEDDING
+from app.core.registry import PluginRegistry
 from app.core.settings import settings
 from app.database import get_async_db
 from app.models.provider import Provider
-from app.plugins.providers.openai_embeddings.plugin import OpenAIEmbeddingsPlugin
 
 from .models import KnowledgeBase, RagChunk, RagDocument
 
@@ -165,9 +166,10 @@ async def search_knowledge_base(
     emb_pid = (embedding_provider_override or kb.embedding_provider_id or "").strip()
     if emb_pid and any(c.embedding for c in chunks):
         prov = (await db.execute(select(Provider).where(Provider.id == emb_pid))).scalar_one_or_none()
-        if prov and prov.config:
+        embed_cap = PluginRegistry.get_capability(CAP_EMBEDDING) if prov and prov.config else None
+        if prov and prov.config and embed_cap is not None:
             try:
-                query_vec = await OpenAIEmbeddingsPlugin.embed_text(prov.config, query)
+                query_vec = await embed_cap.embed_text(prov.config, query)
             except Exception as exc:
                 logger.warning("RAG query embedding failed (%s); falling back to keyword search", exc)
 
@@ -381,9 +383,10 @@ async def upload_document(
             prov = (
                 await db.execute(select(Provider).where(Provider.id == kb.embedding_provider_id))
             ).scalar_one_or_none()
-            if prov and prov.config:
+            embed_cap = PluginRegistry.get_capability(CAP_EMBEDDING) if prov and prov.config else None
+            if prov and prov.config and embed_cap is not None:
                 try:
-                    embeddings = await OpenAIEmbeddingsPlugin.embed_batch(prov.config, pieces)
+                    embeddings = await embed_cap.embed_batch(prov.config, pieces)
                 except Exception as exc:
                     logger.warning("KB %s embedding batch failed (%s); storing keyword-only chunks", kb.id, exc)
 

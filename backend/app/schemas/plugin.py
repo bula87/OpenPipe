@@ -53,6 +53,11 @@ class NodeManifest(BaseModel):
     io_inputs: List[IOPortDecl] = Field(default_factory=list)
     io_outputs: List[IOPortDecl] = Field(default_factory=list)
     provides_llm_context_vars: List[LlmContextContribution] = Field(default_factory=list)
+    # Optional Studio live-stage label emitted while this node runs (e.g. "preparing", "thinking").
+    ui_stage: Optional[str] = None
+    # Capability/role tags consumed by core instead of hardcoded node type IDs:
+    #   gateway_ingress, gateway_egress, provider, media_stt, media_tts, join, etc.
+    roles: List[str] = Field(default_factory=list)
     i18n: Dict[str, NodeTranslation] = Field(default_factory=dict)
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,6 +13,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     app_name: str = "OpenPipe"
@@ -39,6 +41,17 @@ class Settings(BaseSettings):
     # SSRF protection: block private/loopback/metadata IPs on outbound requests by default.
     # Set OPENPIPE_ALLOW_PRIVATE_URLS=true only if connecting to local Ollama/vLLM on LAN/host.
     openpipe_allow_private_urls: bool = False
+
+    # Persisted Studio chat history bound per session (oldest messages are trimmed on save).
+    max_messages_per_session: int = 2000
+
+    # Reverse proxies whose X-Real-IP / X-Forwarded-Proto headers are trusted (comma-separated IPs/CIDRs).
+    # Backend port 8000 is internal-only in Docker, so the bundled Nginx peer is a private Docker IP.
+    # Narrow this list to your actual proxy address(es) when deploying outside the bundled compose stack.
+    trusted_proxies: str = Field(
+        default="127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,testclient",
+        validation_alias=AliasChoices("TRUSTED_PROXIES", "OPENPIPE_TRUSTED_PROXIES"),
+    )
 
     # Rate limits (requests per minute)
     rate_limit_chat_per_min: int = 60

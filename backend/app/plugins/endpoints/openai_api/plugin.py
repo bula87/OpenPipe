@@ -13,15 +13,21 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
+from app.core.contracts import CAP_CHAT_COMPLETION
+from app.core.events import stream_event_bus
 from app.core.llm_context import merge_llm_context, read_llm_context
 from app.core.protocol import PayloadFormat, PipelineMessage, StreamType, extract_text_data
 from app.plugins.base import BasePlugin
 from app.schemas.plugin import IOPortDecl, LlmContextContribution, NodeManifest, PluginManifest
 
 logger = logging.getLogger(__name__)
+
+_MAX_ACTIVE_BRIDGES = 2048
+_MAX_TURN_COUNTERS = 4096
 
 
 @dataclass
@@ -122,16 +128,50 @@ class RequestBridge:
         await self.queue.put(StreamEvent(done=True, usage=usage, finish_reason=finish_reason, error=error))
 
 
+class _ChatGatewayService:
+    """Capability facade for Studio chat completions and live-generation status."""
+
+    async def __call__(self, **kwargs: Any) -> Any:
+        from .router import execute_chat_completions
+
+        return await execute_chat_completions(**kwargs)
+
+    def is_session_generating(self, session_id: str) -> bool:
+        from .router import is_session_generating
+
+        return is_session_generating(session_id)
+
+    def get_generating_content(self, session_id: str) -> str:
+        from .router import get_session_generating_content
+
+        return get_session_generating_content(session_id)
+
+
 class OpenAIApiPlugin(BasePlugin):
     """OpenAI-compatible API Ingress & Egress."""
 
-    _bridges: Dict[str, RequestBridge] = {}
-    _turn_counters: Dict[str, int] = {}
+    _bridges: "OrderedDict[str, RequestBridge]" = OrderedDict()
+    _turn_counters: "OrderedDict[str, int]" = OrderedDict()
+
+    @classmethod
+    def get_capability(cls, name: str) -> Any:
+        if name == CAP_CHAT_COMPLETION:
+            return _ChatGatewayService()
+        return None
 
     @classmethod
     def register_bridge(cls, request_id: str) -> RequestBridge:
         bridge = RequestBridge(request_id=request_id)
         cls._bridges[request_id] = bridge
+        cls._bridges.move_to_end(request_id)
+        while len(cls._bridges) > _MAX_ACTIVE_BRIDGES:
+            old_id, _ = cls._bridges.popitem(last=False)
+            stream_event_bus.unbind(old_id)
+        stream_event_bus.bind(
+            request_id,
+            on_stage=bridge.push_stage,
+            on_transcript=bridge.push_user_transcript,
+        )
         return bridge
 
     @classmethod
@@ -141,6 +181,16 @@ class OpenAIApiPlugin(BasePlugin):
     @classmethod
     def discard_bridge(cls, request_id: str) -> None:
         cls._bridges.pop(request_id, None)
+        stream_event_bus.unbind(request_id)
+
+    @classmethod
+    def _next_turn_index(cls, counter_key: str) -> int:
+        turn_index = cls._turn_counters.get(counter_key, 0) + 1
+        cls._turn_counters[counter_key] = turn_index
+        cls._turn_counters.move_to_end(counter_key)
+        while len(cls._turn_counters) > _MAX_TURN_COUNTERS:
+            cls._turn_counters.popitem(last=False)
+        return turn_index
 
     @classmethod
     def get_manifest(cls) -> PluginManifest:
@@ -165,6 +215,7 @@ class OpenAIApiPlugin(BasePlugin):
                     ),
                     node_class="native",
                     placement="edge_ingress",
+                    roles=["gateway_ingress"],
                     ui_category="OpenAI I/O",
                     icon="log-in",
                     color="emerald",
@@ -268,6 +319,7 @@ class OpenAIApiPlugin(BasePlugin):
                     ),
                     node_class="native",
                     placement="edge_egress",
+                    roles=["gateway_egress"],
                     ui_category="OpenAI I/O",
                     icon="log-out",
                     color="emerald",
@@ -294,6 +346,32 @@ class OpenAIApiPlugin(BasePlugin):
                 ),
             ],
         )
+
+    @classmethod
+    def validate_node_config(
+        cls,
+        node_type_id: str,
+        config: Dict[str, Any],
+        context: Dict[str, Any],
+    ) -> List[Dict[str, Any]]:
+        issues: List[Dict[str, Any]] = []
+        if node_type_id == "openai_api_ingress":
+            slug = str((config or {}).get("model_slug") or "").strip()
+            if not slug:
+                issues.append({
+                    "code": "MISSING_MODEL_SLUG",
+                    "severity": "error",
+                    "message": "OpenAI API Input requires a Model Slug.",
+                })
+            else:
+                existing = context.get("existing_slugs") or {}
+                if isinstance(existing, dict) and slug in existing:
+                    issues.append({
+                        "code": "DUPLICATE_MODEL_SLUG",
+                        "severity": "warning",
+                        "message": f"Model slug '{slug}' is already exposed by enabled pipeline '{existing[slug]}'.",
+                    })
+        return issues
 
     async def execute_node(
         self,
@@ -391,8 +469,7 @@ class OpenAIApiPlugin(BasePlugin):
         if prior_turns:
             turn_index = sum(1 for t in prior_turns if t["role"] == "user") + 1
         else:
-            turn_index = self._turn_counters.get(counter_key, 0) + 1
-            self._turn_counters[counter_key] = turn_index
+            turn_index = self._next_turn_index(counter_key)
 
         ctx["session_id"] = session_id
         ctx["model_slug"] = model_slug

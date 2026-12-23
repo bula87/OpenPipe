@@ -8,11 +8,19 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
+from app.core.events import stream_event_bus
 from app.core.llm_context import merge_llm_context
+from app.core.outbound_http import make_safe_async_client
+from app.core.provider_http import (
+    fetch_models_from_upstream,
+    format_http_error_detail,
+    make_tiny_silence_wav,
+)
 from app.core.protocol import PayloadFormat, PipelineMessage, StreamType, extract_text_data
 from app.core.security import decrypt_secret, validate_outbound_url
 from app.core.trace import get_current_trace
@@ -56,7 +64,7 @@ _LANGUAGE_OPTIONS = [
 async def _get_client() -> httpx.AsyncClient:
     global _shared_client
     if _shared_client is None or _shared_client.is_closed:
-        _shared_client = httpx.AsyncClient(
+        _shared_client = make_safe_async_client(
             timeout=httpx.Timeout(connect=10.0, read=_DEFAULT_TIMEOUT, write=30.0, pool=10.0),
             limits=httpx.Limits(max_connections=20, max_keepalive_connections=10, keepalive_expiry=120),
         )
@@ -172,6 +180,8 @@ class OpenAISTTPlugin(BasePlugin):
                 name="Speech-to-Text (STT)",
                 node_class="dependent",
                 placement="middle",
+                roles=["media_stt", "provider_capability"],
+                ui_stage="transcribing",
                 ui_category="AI Models",
                 icon="mic",
                 color="cyan",
@@ -273,6 +283,59 @@ class OpenAISTTPlugin(BasePlugin):
     @classmethod
     async def on_app_shutdown(cls) -> None:
         await close_shared_client()
+
+    @classmethod
+    async def fetch_provider_models(cls, base_url: str, api_key: str) -> Optional[Dict[str, Any]]:
+        return await fetch_models_from_upstream(base_url, api_key)
+
+    @classmethod
+    async def test_provider_connection(cls, config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        base_url = str(config.get("base_url") or "https://api.openai.com/v1").rstrip("/")
+        api_key = decrypt_secret(str(config.get("api_key") or ""))
+        model = str(config.get("model") or "")
+        try:
+            validate_outbound_url(base_url)
+        except ValueError as exc:
+            return {"ok": False, "latency_ms": 0.0, "message": f"URL blocked by security policy: {exc}"}
+        headers: Dict[str, str] = {}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        t0 = time.perf_counter()
+        timeout_secs = 60.0
+        try:
+            async with make_safe_async_client(timeout=timeout_secs) as client:
+                resp = await client.post(
+                    f"{base_url}/audio/transcriptions",
+                    headers=headers,
+                    data={"model": model, "response_format": "json"},
+                    files={"file": ("ping.wav", make_tiny_silence_wav(), "audio/wav")},
+                )
+                resp.raise_for_status()
+                ms = round((time.perf_counter() - t0) * 1000.0, 1)
+                return {
+                    "ok": True,
+                    "latency_ms": ms,
+                    "status_code": resp.status_code,
+                    "message": f"Connected to {model} ({ms} ms)",
+                }
+        except httpx.TimeoutException:
+            ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            return {
+                "ok": False,
+                "latency_ms": ms,
+                "message": f"Timed out after {int(timeout_secs)}s — model may still be loading into GPU memory. Try again.",
+            }
+        except httpx.HTTPStatusError as exc:
+            ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            detail = ""
+            try:
+                detail = format_http_error_detail(exc.response.json())
+            except Exception:
+                pass
+            return {"ok": False, "latency_ms": ms, "message": f"HTTP {exc.response.status_code}{detail}"}
+        except Exception as exc:
+            ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            return {"ok": False, "latency_ms": ms, "message": str(exc).strip() or type(exc).__name__}
 
     async def execute_node(
         self,
@@ -417,11 +480,7 @@ class OpenAISTTPlugin(BasePlugin):
 
                     req_id = str(ctx.get("request_id") or "")
                     if req_id and transcript:
-                        from app.plugins.endpoints.openai_api.plugin import OpenAIApiPlugin
-
-                        bridge = OpenAIApiPlugin.get_bridge(req_id)
-                        if bridge is not None:
-                            await bridge.push_user_transcript(transcript, detected_lang)
+                        await stream_event_bus.emit_user_transcript(req_id, transcript, detected_lang)
                     out_msg = PipelineMessage(
                         session_id=message.session_id,
                         source_node_id=config.get("node_id", "universal_stt"),

@@ -98,6 +98,7 @@ class SessionStatePlugin(BasePlugin):
                     ),
                     node_class="native",
                     placement="middle",
+                    ui_stage="preparing",
                     ui_category="Context",
                     icon="sliders",
                     color="indigo",
@@ -170,6 +171,29 @@ class SessionStatePlugin(BasePlugin):
                 ),
             ],
         )
+
+    @classmethod
+    def validate_node_config(
+        cls,
+        node_type_id: str,
+        config: dict,
+        context: dict,
+    ) -> list:
+        if node_type_id != "session_state":
+            return []
+        nid = context.get("node_id")
+        raw_edges = context.get("raw_edges") or []
+        has_update_wire = any(
+            e.get("target") == nid and e.get("targetHandle") == "update_input"
+            for e in raw_edges
+        )
+        if has_update_wire and not str((config or {}).get("updater_provider_id") or "").strip():
+            return [{
+                "code": "MISSING_AUX_PROVIDER",
+                "severity": "warning",
+                "message": "Session State has update_input wired — select a State Updater LLM Provider so state updates after each turn.",
+            }]
+        return []
 
     async def execute_node(
         self,

@@ -3,27 +3,21 @@ from __future__ import annotations
 
 import time
 import uuid
-from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, desc, select
+from sqlalchemy import delete, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.contracts import CAP_CHAT_COMPLETION
 from app.core.registry import PluginRegistry
+from app.core.settings import settings
 from app.database import get_async_db
 from app.engine.model_router import list_exposed_models
 from app.models.chat_session import ChatMessage, ChatSession
-from app.models.pipeline import Pipeline
-from app.models.provider import Provider
-from app.plugins.endpoints.openai_api.router import (
-    execute_chat_completions,
-    get_session_generating_content,
-    is_session_generating,
-)
-from app.plugins.providers.openai_tts.plugin import OpenAITTSPlugin
+from app.services.chat_messages import prune_session_messages
 
 router = APIRouter(prefix="/api/v1/chat-sessions", tags=["chat-sessions"])
 
@@ -55,11 +49,30 @@ def _auto_title(text: str) -> str:
     return cleaned[:48] + ("…" if len(cleaned) > 48 else "")
 
 
+def _chat_service() -> Any:
+    svc = PluginRegistry.get_capability(CAP_CHAT_COMPLETION)
+    if svc is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Chat completion endpoint plugin is not installed.",
+        )
+    return svc
+
+
 def _serialize_session(
     row: ChatSession,
     extra_meta: Optional[Dict[str, Any]] = None,
+    chat_svc: Any = None,
 ) -> Dict[str, Any]:
     meta = extra_meta or {}
+    is_generating = False
+    generating_content = ""
+    if chat_svc is not None:
+        try:
+            is_generating = bool(chat_svc.is_session_generating(row.id))
+            generating_content = str(chat_svc.get_generating_content(row.id) or "")
+        except Exception:
+            pass
     return {
         "id": row.id,
         "title": row.title,
@@ -72,8 +85,8 @@ def _serialize_session(
         "progression_readiness": meta.get("progression_readiness"),
         "progression_phase": meta.get("progression_phase"),
         "has_active_quiz": meta.get("has_active_quiz"),
-        "is_generating": is_session_generating(row.id),
-        "generating_content": get_session_generating_content(row.id),
+        "is_generating": is_generating,
+        "generating_content": generating_content,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
@@ -103,8 +116,7 @@ async def list_studio_models(db: AsyncSession = Depends(get_async_db)):
     data = []
     for r in routes:
         created_ts = int(r.pipeline.created_at.timestamp()) if r.pipeline.created_at else int(time.time())
-        nodes = (r.pipeline.dag_json or {}).get("nodes") or []
-        node_types = {(n.get("data") or {}).get("plugin_type") for n in nodes if isinstance(n, dict)}
+        dag = r.pipeline.dag_json or {}
         data.append(
             {
                 "id": r.model_slug,
@@ -113,8 +125,8 @@ async def list_studio_models(db: AsyncSession = Depends(get_async_db)):
                 "owned_by": "openpipe",
                 "description": r.description,
                 "pipeline_id": r.pipeline.id,
-                "has_stt": "universal_stt" in node_types,
-                "has_tts": "universal_tts" in node_types,
+                "has_stt": bool(PluginRegistry.find_dag_nodes_by_role(dag, "media_stt")),
+                "has_tts": bool(PluginRegistry.find_dag_nodes_by_role(dag, "media_tts")),
             }
         )
     return {"object": "list", "data": data}
@@ -128,7 +140,8 @@ async def studio_chat_completions(
     db: AsyncSession = Depends(get_async_db),
 ):
     """Studio-internal chat completions endpoint for the built-in Chat UI."""
-    return await execute_chat_completions(
+    svc = _chat_service()
+    return await svc(
         request=request,
         db=db,
         x_session_id=x_session_id,
@@ -143,22 +156,24 @@ async def studio_chat_completions(
 async def list_chat_sessions(
     model_slug: Optional[str] = Query(default=None),
     search: Optional[str] = Query(default=None),
+    limit: int = Query(default=200, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_async_db),
 ):
     stmt = select(ChatSession).order_by(desc(ChatSession.pinned), desc(ChatSession.updated_at))
     if model_slug and model_slug.strip():
         stmt = stmt.where(ChatSession.model_slug == model_slug.strip())
-    rows = (await db.execute(stmt)).scalars().all()
-
     if search and search.strip():
-        q = search.strip().lower()
-        rows = [
-            r
-            for r in rows
-            if q in (r.title or "").lower()
-            or q in (r.last_message_preview or "").lower()
-            or q in (r.model_slug or "").lower()
-        ]
+        pattern = f"%{search.strip()}%"
+        stmt = stmt.where(
+            or_(
+                ChatSession.title.ilike(pattern),
+                ChatSession.last_message_preview.ilike(pattern),
+                ChatSession.model_slug.ilike(pattern),
+            )
+        )
+    stmt = stmt.offset(offset).limit(limit)
+    rows = (await db.execute(stmt)).scalars().all()
 
     if not rows:
         return []
@@ -166,8 +181,9 @@ async def list_chat_sessions(
     # Batch-enrich via plugin hooks (e.g. live progression stage/readiness/phase)
     session_refs = [{"id": r.id, "pipeline_id": r.pipeline_id} for r in rows]
     meta_by_sid = await PluginRegistry.collect_session_metadata(db, session_refs)
+    chat_svc = PluginRegistry.get_capability(CAP_CHAT_COMPLETION)
 
-    return [_serialize_session(r, meta_by_sid.get(r.id)) for r in rows]
+    return [_serialize_session(r, meta_by_sid.get(r.id), chat_svc) for r in rows]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -187,18 +203,25 @@ async def create_chat_session(body: ChatSessionCreate, db: AsyncSession = Depend
     db.add(row)
     await db.commit()
     await db.refresh(row)
-    return _serialize_session(row)
+    return _serialize_session(row, chat_svc=PluginRegistry.get_capability(CAP_CHAT_COMPLETION))
 
 
 @router.get("/{session_id}")
-async def get_chat_session(session_id: str, db: AsyncSession = Depends(get_async_db)):
+async def get_chat_session(
+    session_id: str,
+    limit: int = Query(default=settings.max_messages_per_session, ge=1, le=settings.max_messages_per_session),
+    db: AsyncSession = Depends(get_async_db),
+):
     row = (await db.execute(select(ChatSession).where(ChatSession.id == session_id))).scalar_one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Chat session not found")
 
     msgs = (
         await db.execute(
-            select(ChatMessage).where(ChatMessage.session_id == session_id).order_by(ChatMessage.created_at.asc())
+            select(ChatMessage)
+            .where(ChatMessage.session_id == session_id)
+            .order_by(ChatMessage.created_at.asc())
+            .limit(limit)
         )
     ).scalars().all()
 
@@ -207,7 +230,11 @@ async def get_chat_session(session_id: str, db: AsyncSession = Depends(get_async
     )
 
     return {
-        **_serialize_session(row, meta_by_sid.get(row.id)),
+        **_serialize_session(
+            row,
+            meta_by_sid.get(row.id),
+            chat_svc=PluginRegistry.get_capability(CAP_CHAT_COMPLETION),
+        ),
         "message_count": max(int(row.message_count or 0), len(msgs)),
         "messages": [_serialize_message(m) for m in msgs],
     }
@@ -235,7 +262,7 @@ async def update_chat_session(
 
     await db.commit()
     await db.refresh(row)
-    return _serialize_session(row)
+    return _serialize_session(row, chat_svc=PluginRegistry.get_capability(CAP_CHAT_COMPLETION))
 
 
 @router.post("/{session_id}/turns", status_code=status.HTTP_201_CREATED)
@@ -275,227 +302,15 @@ async def save_chat_turn(
     row.last_message_preview = " ".join(preview_src.split())[:140]
     row.updated_at = now
 
+    await db.flush()
+    await prune_session_messages(db, session_id)
     await db.commit()
     await db.refresh(row)
     return {
-        "session": _serialize_session(row),
+        "session": _serialize_session(row, chat_svc=PluginRegistry.get_capability(CAP_CHAT_COMPLETION)),
         "user_message": _serialize_message(user_msg),
         "assistant_message": _serialize_message(asst_msg),
     }
-
-
-@router.post("/{session_id}/messages/{message_id}/speak")
-async def speak_chat_message(
-    session_id: str,
-    message_id: str,
-    db: AsyncSession = Depends(get_async_db),
-):
-    """On-demand TTS synthesis for an existing assistant message using the session pipeline's TTS node."""
-    sess = (await db.execute(select(ChatSession).where(ChatSession.id == session_id))).scalar_one_or_none()
-    if sess is None:
-        raise HTTPException(status_code=404, detail="Chat session not found")
-
-    msg = (
-        await db.execute(
-            select(ChatMessage).where(ChatMessage.id == message_id, ChatMessage.session_id == session_id)
-        )
-    ).scalar_one_or_none()
-    if msg is None:
-        raise HTTPException(status_code=404, detail="Chat message not found")
-
-    existing_audio = (msg.metadata_json or {}).get("audio")
-    if isinstance(existing_audio, dict) and existing_audio.get("data"):
-        return {"audio": existing_audio, "cached": True}
-
-    text = (msg.content or "").strip()
-    if not text:
-        raise HTTPException(status_code=400, detail="Message has no text to speak")
-
-    pipeline: Optional[Pipeline] = None
-    if sess.pipeline_id:
-        pipeline = (await db.execute(select(Pipeline).where(Pipeline.id == sess.pipeline_id))).scalar_one_or_none()
-    if pipeline is None and sess.model_slug:
-        routes = await list_exposed_models(db)
-        matched = next((r for r in routes if r.model_slug == sess.model_slug), None)
-        if matched:
-            pipeline = matched.pipeline
-    if pipeline is None:
-        raise HTTPException(status_code=404, detail="Pipeline for this chat session was not found")
-
-    nodes = (pipeline.dag_json or {}).get("nodes") or []
-    tts_node = next((n for n in nodes if (n.get("data") or {}).get("plugin_type") == "universal_tts"), None)
-    if tts_node is None:
-        raise HTTPException(status_code=400, detail="This pipeline does not have a Text-to-Speech (TTS) node configured")
-
-    node_data = dict(tts_node.get("data") or {})
-    pid = str(node_data.get("provider_instance_id") or "").strip()
-    if not pid:
-        raise HTTPException(status_code=400, detail="The pipeline's TTS node has no TTS provider selected")
-
-    prov = (await db.execute(select(Provider).where(Provider.id == pid))).scalar_one_or_none()
-    if prov is None:
-        raise HTTPException(status_code=404, detail="Configured TTS provider not found")
-
-    merged_cfg: Dict[str, Any] = dict(prov.config or {})
-    for k, v in node_data.items():
-        if v in (None, "") and k in merged_cfg:
-            continue
-        merged_cfg[k] = v
-
-    fo_id = str(node_data.get("failover_provider_id") or "").strip()
-    if fo_id:
-        fo_prov = (await db.execute(select(Provider).where(Provider.id == fo_id))).scalar_one_or_none()
-        if fo_prov is not None:
-            merged_cfg["_failover_provider_config"] = dict(fo_prov.config or {})
-
-    tts_input_override: Optional[str] = None
-    lang_node = next((n for n in nodes if (n.get("data") or {}).get("plugin_type") == "language_guard"), None)
-    if lang_node is not None:
-        lang_cfg = dict(lang_node.get("data") or {})
-        op_mode = str(lang_cfg.get("operation_mode") or "").strip().lower()
-        if not op_mode:
-            op_mode = (
-                "guard_only"
-                if (lang_cfg.get("detection_provider_id") or lang_cfg.get("translation_provider_id"))
-                else "tag_for_tts"
-            )
-        if op_mode in ("tag_for_tts", "guard_and_tag"):
-            from app.plugins.utilities.language_guard.plugin import resolve_guard_languages
-            from app.plugins.utilities.language_guard.tagger import tag_text_hybrid
-            from app.plugins.utilities.user_settings.models import UserSettingsRecord
-
-            us_row = (
-                await db.execute(
-                    select(UserSettingsRecord).where(
-                        UserSettingsRecord.pipeline_id == pipeline.id,
-                        UserSettingsRecord.session_key == session_id,
-                    )
-                )
-            ).scalar_one_or_none()
-            sys_vars: Dict[str, Any] = {}
-            vars_node = next((n for n in nodes if (n.get("data") or {}).get("plugin_type") == "custom_variables"), None)
-            if vars_node:
-                raw_vars = str((vars_node.get("data") or {}).get("variables") or "")
-                for line in raw_vars.splitlines():
-                    if ":" in line:
-                        k, v = line.split(":", 1)
-                        sys_vars[k.strip()] = v.strip()
-            llm_ctx = {
-                "user_settings": dict(us_row.settings_json or {}) if us_row else {},
-                "system_variables": sys_vars,
-            }
-            primary_lang, secondary_langs = resolve_guard_languages(lang_cfg, llm_ctx)
-            tts_input_override, _tag_note = await tag_text_hybrid(
-                text,
-                primary_lang=primary_lang,
-                secondary_langs=secondary_langs,
-                strategy=str(lang_cfg.get("tagging_strategy") or "hybrid"),
-                tagger_provider_id=lang_cfg.get("tagger_provider_id"),
-                failover_provider_id=lang_cfg.get("failover_provider_id"),
-                session_id=session_id,
-            )
-
-    audio_obj, tts_err, _summary = await OpenAITTSPlugin.synthesize_text(
-        config=merged_cfg,
-        text=text,
-        tts_input_override=tts_input_override,
-    )
-    if audio_obj is None:
-        raise HTTPException(status_code=502, detail=f"TTS synthesis failed: {tts_err or 'Unknown error'}")
-
-    if len(str(audio_obj.get("data") or "")) <= 2 * 1024 * 1024:
-        meta = dict(msg.metadata_json or {})
-        meta["audio"] = audio_obj
-        msg.metadata_json = meta
-        await db.commit()
-
-    return {"audio": audio_obj, "cached": False}
-
-
-_PHRASE_TTS_CACHE: "OrderedDict[tuple[str, str, str], Dict[str, Any]]" = OrderedDict()
-_PHRASE_TTS_CACHE_MAX = 256
-
-
-class SpeakPhraseRequest(BaseModel):
-    text: str = Field(..., min_length=1, max_length=400)
-    lang: str = Field(default="es", min_length=2, max_length=16)
-
-
-@router.post("/{session_id}/speak-phrase")
-async def speak_chat_phrase(
-    session_id: str,
-    body: SpeakPhraseRequest,
-    db: AsyncSession = Depends(get_async_db),
-):
-    """Instant on-demand TTS pronunciation for a single tapped word/phrase (e.g. <es>Buenos días</es>)."""
-    from app.plugins.utilities.language_guard.tagger import normalize_lang_code
-
-    phrase = " ".join((body.text or "").split()).strip()
-    if not phrase:
-        raise HTTPException(status_code=400, detail="Phrase text is empty")
-    lang_code = normalize_lang_code(body.lang) or "es"
-
-    sess = (await db.execute(select(ChatSession).where(ChatSession.id == session_id))).scalar_one_or_none()
-    if sess is None:
-        raise HTTPException(status_code=404, detail="Chat session not found")
-
-    pipeline: Optional[Pipeline] = None
-    if sess.pipeline_id:
-        pipeline = (await db.execute(select(Pipeline).where(Pipeline.id == sess.pipeline_id))).scalar_one_or_none()
-    if pipeline is None and sess.model_slug:
-        routes = await list_exposed_models(db)
-        matched = next((r for r in routes if r.model_slug == sess.model_slug), None)
-        if matched:
-            pipeline = matched.pipeline
-    if pipeline is None:
-        raise HTTPException(status_code=404, detail="Pipeline for this chat session was not found")
-
-    cache_key = (str(pipeline.id), lang_code, phrase.lower())
-    cached_audio = _PHRASE_TTS_CACHE.get(cache_key)
-    if cached_audio is not None:
-        _PHRASE_TTS_CACHE.move_to_end(cache_key)
-        return {"audio": cached_audio, "cached": True, "lang": lang_code, "text": phrase}
-
-    nodes = (pipeline.dag_json or {}).get("nodes") or []
-    tts_node = next((n for n in nodes if (n.get("data") or {}).get("plugin_type") == "universal_tts"), None)
-    if tts_node is None:
-        raise HTTPException(status_code=400, detail="This pipeline does not have a Text-to-Speech (TTS) node configured")
-
-    node_data = dict(tts_node.get("data") or {})
-    pid = str(node_data.get("provider_instance_id") or "").strip()
-    if not pid:
-        raise HTTPException(status_code=400, detail="The pipeline's TTS node has no TTS provider selected")
-
-    prov = (await db.execute(select(Provider).where(Provider.id == pid))).scalar_one_or_none()
-    if prov is None:
-        raise HTTPException(status_code=404, detail="Configured TTS provider not found")
-
-    merged_cfg: Dict[str, Any] = dict(prov.config or {})
-    for k, v in node_data.items():
-        if v in (None, "") and k in merged_cfg:
-            continue
-        merged_cfg[k] = v
-
-    fo_id = str(node_data.get("failover_provider_id") or "").strip()
-    if fo_id:
-        fo_prov = (await db.execute(select(Provider).where(Provider.id == fo_id))).scalar_one_or_none()
-        if fo_prov is not None:
-            merged_cfg["_failover_provider_config"] = dict(fo_prov.config or {})
-
-    tagged_override = f"<{lang_code}>{phrase}</{lang_code}>"
-    audio_obj, tts_err, _summary = await OpenAITTSPlugin.synthesize_text(
-        config=merged_cfg,
-        text=phrase,
-        tts_input_override=tagged_override,
-    )
-    if audio_obj is None:
-        raise HTTPException(status_code=502, detail=f"TTS synthesis failed: {tts_err or 'Unknown error'}")
-
-    _PHRASE_TTS_CACHE[cache_key] = audio_obj
-    while len(_PHRASE_TTS_CACHE) > _PHRASE_TTS_CACHE_MAX:
-        _PHRASE_TTS_CACHE.popitem(last=False)
-
-    return {"audio": audio_obj, "cached": False, "lang": lang_code, "text": phrase}
 
 
 @router.post("/{session_id}/clear")

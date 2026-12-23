@@ -3,14 +3,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import select
-
+from app.core.contracts import CAP_KNOWLEDGE_STORE
 from app.core.llm_context import merge_llm_context, read_llm_context
 from app.core.protocol import PipelineMessage, extract_text_data
+from app.core.registry import PluginRegistry
 from app.database import AsyncSessionLocal
 from app.engine.llm_helper import call_llm_batch
 from app.plugins.base import BasePlugin
-from app.plugins.utilities.rag.models import RagChunk
 from app.schemas.plugin import IOPortDecl, LlmContextContribution, NodeManifest, PluginManifest
 
 _DEFAULT_REWRITER_PROMPT = """\
@@ -41,6 +40,7 @@ class QueryRewriterPlugin(BasePlugin):
                     ),
                     node_class="dependent",
                     placement="middle",
+                    ui_stage="preparing",
                     ui_category="Memory & RAG",
                     icon="search",
                     color="amber",
@@ -89,6 +89,21 @@ class QueryRewriterPlugin(BasePlugin):
             ],
         )
 
+    @classmethod
+    def validate_node_config(
+        cls,
+        node_type_id: str,
+        config: dict,
+        context: dict,
+    ) -> list:
+        if node_type_id == "query_rewriter" and not str((config or {}).get("rewriter_provider_id") or "").strip():
+            return [{
+                "code": "MISSING_AUX_PROVIDER",
+                "severity": "warning",
+                "message": "Select a Rewriter LLM Provider.",
+            }]
+        return []
+
     async def execute_node(
         self,
         node_type_id: str,
@@ -114,13 +129,17 @@ class QueryRewriterPlugin(BasePlugin):
         if not history:
             skip_reason = "first turn"
         else:
-            try:
-                async with AsyncSessionLocal() as db:
-                    has_any_chunk = (await db.execute(select(RagChunk.id).limit(1))).scalar_one_or_none()
-                if has_any_chunk is None:
-                    skip_reason = "no KB/LTM data"
-            except Exception:
-                pass
+            store = PluginRegistry.get_capability(CAP_KNOWLEDGE_STORE)
+            if store is None:
+                skip_reason = "no KB/LTM data"
+            else:
+                try:
+                    async with AsyncSessionLocal() as db:
+                        has_any_chunk = await store.has_any_chunks(db)
+                    if not has_any_chunk:
+                        skip_reason = "no KB/LTM data"
+                except Exception:
+                    pass
 
         if skip_reason:
             new_ctx = merge_llm_context(msg, routing={"retrieval_query": raw_text})

@@ -37,6 +37,76 @@ describe('renderInlineMarkdown', () => {
     ).toBe('### Powitania\n\n| **Hola** | Cześć |');
   });
 
+  it('renders only http(s) links as safe anchor elements', () => {
+    const out = renderInlineMarkdown('Read [the docs](https://example.com/guide?x=1) now.', 'link-ok');
+    expect(flattenText(out)).toBe('Read the docs now.');
+    const anchors: React.ReactElement[] = [];
+    const walk = (n: React.ReactNode) => {
+      if (Array.isArray(n)) {
+        n.forEach(walk);
+      } else if (React.isValidElement(n)) {
+        if (n.type === 'a') anchors.push(n);
+        walk((n.props as any).children);
+      }
+    };
+    walk(out);
+    expect(anchors).toHaveLength(1);
+    expect((anchors[0].props as any).href).toBe('https://example.com/guide?x=1');
+    expect((anchors[0].props as any).target).toBe('_blank');
+    expect((anchors[0].props as any).rel).toContain('noopener');
+    expect((anchors[0].props as any).rel).toContain('noreferrer');
+  });
+
+  it('never renders javascript: or data: markdown links as anchors', () => {
+    for (const payload of [
+      '[x](javascript:alert(1))',
+      '[x](data:text/html,<script>alert(1)</script>)',
+      '[x](vbscript:msgbox(1))',
+    ]) {
+      const out = renderInlineMarkdown(payload, 'link-bad');
+      const anchors: React.ReactElement[] = [];
+      const walk = (n: React.ReactNode) => {
+        if (Array.isArray(n)) {
+          n.forEach(walk);
+        } else if (React.isValidElement(n)) {
+          if (n.type === 'a') anchors.push(n);
+          walk((n.props as any).children);
+        }
+      };
+      walk(out);
+      expect(anchors).toHaveLength(0);
+      expect(flattenText(out)).toBe(payload);
+    }
+  });
+
+  it('renders <lang:xx> spans as text (or clickable phrase spans when onSpeakPhrase is provided) without leaking tags', () => {
+    const plain = renderInlineMarkdown('Try <lang:es>**¿Qué tal?**</lang> today.', 'lang-plain');
+    expect(flattenText(plain)).toBe('Try ¿Qué tal? today.');
+    expect(flattenText(plain)).not.toContain('<lang');
+    expect(flattenText(plain)).not.toContain('**');
+
+    const spoken: Array<{ text: string; lang: string }> = [];
+    const interactive = renderInlineMarkdown('Try <lang:es>**¿Qué tal?**</lang> today.', 'lang-btn', {
+      onSpeakPhrase: (text, lang) => spoken.push({ text, lang }),
+    });
+    expect(flattenText(interactive)).toBe('Try ¿Qué tal? today.');
+    const buttons: React.ReactElement[] = [];
+    const findButtons = (n: React.ReactNode) => {
+      if (Array.isArray(n)) {
+        n.forEach(findButtons);
+      } else if (React.isValidElement(n)) {
+        if ((n.props as any).role === 'button') buttons.push(n);
+        findButtons((n.props as any).children);
+      }
+    };
+    findButtons(interactive);
+    expect(buttons).toHaveLength(1);
+    expect((buttons[0].props as any)['data-phrase-lang']).toBe('es');
+    expect((buttons[0].props as any)['data-phrase-text']).toBe('¿Qué tal?');
+    (buttons[0].props as any).onClick({ stopPropagation: () => {} });
+    expect(spoken).toEqual([{ text: '¿Qué tal?', lang: 'es' }]);
+  });
+
   it('renders clickable <es> pronunciation spans when onSpeakPhrase is provided and preserves nested bold', () => {
     const spoken: Array<{ text: string; lang: string }> = [];
     const out = renderInlineMarkdown(

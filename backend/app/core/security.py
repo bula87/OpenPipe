@@ -100,7 +100,12 @@ def _get_secret_key_bytes() -> bytes:
         _cached_secret_key = hashlib.sha256(generated.encode("utf-8")).digest()
         return _cached_secret_key
     except OSError as exc:
-        logger.warning("Could not persist secret key file (%s); using ephemeral key", exc)
+        logger.error(
+            "Could not persist secret key file in OPENPIPE_DATA_DIR (%s); using an EPHEMERAL key. "
+            "Admin sessions and encrypted provider API keys will become unreadable after restart. "
+            "Set OPENPIPE_SECRET_KEY (and OPENPIPE_ENCRYPTION_KEY) or fix data directory permissions.",
+            exc,
+        )
         _cached_secret_key = secrets.token_bytes(32)
         return _cached_secret_key
 
@@ -245,10 +250,33 @@ async def require_admin_auth(request: Request) -> None:
         )
 
 
-def is_https_request(request: Request) -> bool:
-    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
-    if proto == "https":
+def is_trusted_proxy_address(host: Optional[str]) -> bool:
+    """Return True when the direct TCP peer is a configured trusted reverse proxy."""
+    peer = (host or "").strip().strip("[]")
+    if not peer:
+        return False
+    raw = (settings.trusted_proxies or "").strip()
+    if raw == "*":
         return True
+    entries = [e.strip() for e in raw.split(",") if e.strip()]
+    for entry in entries:
+        if entry.lower() == peer.lower():
+            return True
+        try:
+            net = ipaddress.ip_network(entry, strict=False)
+            if ipaddress.ip_address(peer) in net:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def is_https_request(request: Request) -> bool:
+    peer = request.client.host if request.client else None
+    if is_trusted_proxy_address(peer):
+        proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+        if proto == "https":
+            return True
     return request.url.scheme == "https"
 
 
@@ -311,8 +339,12 @@ def _check_ip_allowed(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, allow_p
         )
 
 
-def validate_outbound_url(url: str, *, allow_private: Optional[bool] = None) -> str:
-    """Validate an outbound HTTP(S) URL against SSRF to private/loopback/metadata hosts."""
+def resolve_validated_target(url: str, *, allow_private: Optional[bool] = None) -> tuple[str, str]:
+    """Validate an outbound HTTP(S) URL and return `(cleaned_url, pinned_ip)`.
+
+    DNS is resolved once here; callers that pin the returned IP when connecting avoid
+    DNS-rebinding TOCTOU. All resolved addresses are still checked against the SSRF policy.
+    """
     cleaned = (url or "").strip()
     parsed = urlparse(cleaned)
     if parsed.scheme not in ("http", "https"):
@@ -332,7 +364,7 @@ def validate_outbound_url(url: str, *, allow_private: Optional[bool] = None) -> 
     try:
         ip = ipaddress.ip_address(hostname)
         _check_ip_allowed(ip, allow_priv)
-        return cleaned
+        return cleaned, str(ip)
     except ValueError as exc:
         if "Blocked" in str(exc):
             raise
@@ -346,6 +378,7 @@ def validate_outbound_url(url: str, *, allow_private: Optional[bool] = None) -> 
     if not infos:
         raise ValueError(f"No IP addresses resolved for hostname '{hostname}'.")
 
+    pinned_ip = ""
     for info in infos:
         sockaddr = info[4]
         if not sockaddr:
@@ -356,5 +389,16 @@ def validate_outbound_url(url: str, *, allow_private: Optional[bool] = None) -> 
         except ValueError:
             continue
         _check_ip_allowed(ip_obj, allow_priv)
+        if not pinned_ip:
+            pinned_ip = str(ip_obj)
 
+    if not pinned_ip:
+        raise ValueError(f"No usable IP addresses resolved for hostname '{hostname}'.")
+
+    return cleaned, pinned_ip
+
+
+def validate_outbound_url(url: str, *, allow_private: Optional[bool] = None) -> str:
+    """Validate an outbound HTTP(S) URL against SSRF to private/loopback/metadata hosts."""
+    cleaned, _ = resolve_validated_target(url, allow_private=allow_private)
     return cleaned

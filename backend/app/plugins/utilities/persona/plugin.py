@@ -59,6 +59,21 @@ class PersonaPlugin(BasePlugin):
             ],
         )
 
+    @classmethod
+    def validate_node_config(
+        cls,
+        node_type_id: str,
+        config: dict,
+        context: dict,
+    ) -> list:
+        if node_type_id == "persona" and not str((config or {}).get("character_definition") or "").strip():
+            return [{
+                "code": "EMPTY_PERSONA",
+                "severity": "warning",
+                "message": "Role / Persona has an empty Role / Character Definition.",
+            }]
+        return []
+
     async def execute_node(
         self,
         node_type_id: str,

@@ -1,6 +1,6 @@
 # Plugins, Nodes & Built-In Templates
 
-OpenPipe ships with a modular library of **29 drag-and-drop nodes** (auto-discovered via `PluginRegistry`) and **9 ready-to-use pipeline templates**.
+OpenPipe ships with a modular library of auto-discovered **drop-in nodes** (`PluginRegistry`) and **10 ready-to-use pipeline templates** contributed by plugins.
 
 ---
 
@@ -70,25 +70,56 @@ OpenPipe ships with a modular library of **29 drag-and-drop nodes** (auto-discov
 Create any of these in one click from **Pipelines → Add new**:
 
 1. **Spanish Teacher — Audio + CEFR Full Showcase (`spanish-teacher`)** — Adaptive audio-capable CEFR (`A1`–`C2`) tutor with Universal STT (`passthrough_text=True`), **Language Guard & Voice Tagger** (`tag_for_tts` Hybrid A+B between LLM and TTS), Universal TTS (`when_audio_input`), User Settings, Progression & Exam Tracker, Working Memory, Long-Term Memory, Grammar RAG, and `max_tokens=4096` LLM headroom.
-2. **Electronics Store Buying Assistant (`electronics-advisor`)** — Consultative retail sales advisor with Product Catalog RAG, stage-routed LLMs, Shopping Requirements Session State, Emotion Analyzer, and Role Drift Guard.
-3. **Customer Technical Support Chatbot (`tech-support`)** — Guided troubleshooting workflow with Help Center RAG, skippable diagnostic steps, Verification Check, Safety Output Critic, Local Clock, and Support Ticket Session State.
-4. **RAG Knowledge Specialist (`knowledge-specialist`)** — Working Memory + Query Rewriter + Knowledge Base Search + Primary/Failover LLM.
-5. **Simple Role Assistant (`role-assistant`)** — Minimal Role/Persona + LLM + OpenAI API Input/Output.
-6. **Voice Assistant — DIY Alexa (`voice-assistant`)** — End-to-end audio pipeline: `OpenAI API Input` → `Speech-to-Text (STT)` → `Persona` + `Working Memory` → `LLM` → `Text-to-Speech (TTS)` → `OpenAI API Output`. Works seamlessly with both voice (`input_audio`) and plain text.
-7. **Speech-to-Text Gateway (`stt-gateway`)** — Standalone STT pipeline exposed on `/v1/audio/transcriptions` (and `/v1/audio/translations`) for Home Assistant / Open WebUI with API key auth, rate limits, Runs & Traces, and failover.
-8. **Text-to-Speech Gateway (`tts-gateway`)** — Standalone TTS pipeline exposed on `/v1/audio/speech` for Home Assistant / Open WebUI with Markdown stripping, API key auth, Runs & Traces, and failover.
-9. **Blank OpenAI Pipeline (`custom-model`)** — Minimal `OpenAI API Input` → `LLM Processor` → `OpenAI API Output`.
+2. **Advanced Virtual Companion (`virtual-companion`)** — Lifelike companion with STT/TTS voice, input guardrail, persona canon RAG, emotion awareness, relationship bond progression, working memory and isolated user long-term memory.
+3. **Electronics Store Buying Assistant (`electronics-advisor`)** — Consultative retail sales advisor with Product Catalog RAG, stage-routed LLMs, Shopping Requirements Session State, Emotion Analyzer, and Role Drift Guard.
+4. **Customer Technical Support Chatbot (`tech-support`)** — Guided troubleshooting workflow with Help Center RAG, skippable diagnostic steps, Verification Check, Safety Output Critic, Local Clock, and Support Ticket Session State.
+5. **RAG Knowledge Specialist (`knowledge-specialist`)** — Working Memory + Query Rewriter + Knowledge Base Search + Primary/Failover LLM.
+6. **Simple Role Assistant (`role-assistant`)** — Minimal Role/Persona + LLM + OpenAI API Input/Output.
+7. **Voice Assistant — DIY Alexa (`voice-assistant`)** — End-to-end audio pipeline: `OpenAI API Input` → `Speech-to-Text (STT)` → `Persona` + `Working Memory` → `LLM` → `Text-to-Speech (TTS)` → `OpenAI API Output`. Works seamlessly with both voice (`input_audio`) and plain text.
+8. **Speech-to-Text Gateway (`stt-gateway`)** — Standalone STT pipeline exposed on `/v1/audio/transcriptions` (and `/v1/audio/translations`) for Home Assistant / Open WebUI with API key auth, rate limits, Runs & Traces, and failover.
+9. **Text-to-Speech Gateway (`tts-gateway`)** — Standalone TTS pipeline exposed on `/v1/audio/speech` for Home Assistant / Open WebUI with Markdown stripping, API key auth, rate limits, Runs & Traces, and failover.
+10. **Blank OpenAI Pipeline (`custom-model`)** — Minimal `OpenAI API Input` → `LLM Processor` → `OpenAI API Output`.
 
 ---
 
 ## Authoring a Custom Plugin
 
-### 1. Create the Plugin Package
-Create a new folder under `backend/app/plugins/utilities/my_plugin/` (or `backend/app/plugins/providers/my_provider/` for a provider plugin):
+### 0. Scaffold a Plugin (Optional)
+Use the generator to create a self-contained plugin folder with manifest, node, optional router and English locale:
 
+```bash
+python backend/scripts/scaffold_plugin.py --name my_plugin --node my_node
+python backend/scripts/scaffold_plugin.py --category providers --name my_provider --provider
+python backend/scripts/scaffold_plugin.py --category endpoints --name my_gateway --router --api-key-router
+```
+
+The backend discovers plugins by walking `backend/app/plugins/` on boot. **Adding a plugin = dropping in a folder; removing a plugin = deleting its folder.** There is no runtime enable/disable toggle and no migration framework to update.
+
+### 1. Plugin Folder Layout
+Each plugin is a self-contained Python package under one of `backend/app/plugins/{utilities,providers,endpoints}/<plugin_name>/`:
+
+```text
+backend/app/plugins/utilities/my_plugin/
+├── __init__.py
+├── plugin.py          # required: BasePlugin subclass + manifest + execute_node()
+├── models.py          # optional: SQLAlchemy models (Base.metadata.create_all creates tables)
+├── router.py          # optional: FastAPI router + ROUTER_AUTH = "admin" | "api_key" | "public"
+├── templates.py       # optional: TEMPLATES = [...] starter pipelines contributed by this plugin
+└── locales/           # optional: en.json / pl.json / es.json manifest + node translations
+```
+
+Rules enforced by CI (`tests/test_plugin_architecture.py`):
+
+- Core (`app/core`, `app/engine`, `app/routers`, `app/services`) **never imports a concrete plugin** and never hardcodes plugin/node/provider IDs. It talks only to `PluginRegistry`, `app.plugins.base.BasePlugin`, and capability protocols in `app/core/contracts.py`.
+- Plugins **never import sibling plugins**. Plugin-local helper modules (e.g. `plugin.py` → `.models`, `.evaluator`) are fine. Cross-plugin needs are expressed as optional capabilities or event bus hooks in core.
+- Deleting any plugin folder must not break boot. Templates that reference missing node types are hidden automatically; validating a DAG that still uses a removed node type returns a clear `UNKNOWN_NODE_TYPE` error; execution raises a clear "node type unavailable" pipeline error. Optional capabilities degrade gracefully (e.g. missing Studio TTS returns a clear 503).
+
+### 2. Plugin Class & Manifest
 ```python
 # backend/app/plugins/utilities/my_plugin/plugin.py
-from app.core.protocol import PipelineMessage
+from typing import Any, Dict, List
+
+from app.core.protocol import PipelineMessage, StreamType
 from app.plugins.base import BasePlugin
 from app.schemas.plugin import IOPortDecl, NodeManifest, PluginManifest
 
@@ -99,7 +130,7 @@ class MyPlugin(BasePlugin):
         return PluginManifest(
             plugin_id="my_plugin_utility",
             name="My Plugin",
-            plugin_category="utility",
+            plugin_category="utility",          # "utility" | "provider" | "endpoint"
             icon="sparkles",
             description="Transforms or enriches pipeline messages.",
             provided_nodes=[
@@ -112,31 +143,80 @@ class MyPlugin(BasePlugin):
                     ui_category="Custom",
                     icon="sparkles",
                     color="indigo",
+                    # Optional: Studio live status key while this node is executing (see ui_stage list below)
+                    ui_stage="preparing",
                     config_schema={
                         "type": "object",
                         "properties": {
-                            "prefix": {
-                                "type": "string",
-                                "title": "Prefix",
-                                "default": "",
-                            }
+                            "prefix": {"type": "string", "title": "Prefix", "default": ""}
                         },
                     },
-                    io_inputs=[
-                        IOPortDecl(id="text_input", label="Input", io_type="text", stream_modes=["batch"], required=True)
-                    ],
-                    io_outputs=[
-                        IOPortDecl(id="text_output", label="Output", io_type="text", stream_modes=["batch"], required=True)
-                    ],
+                    io_inputs=[IOPortDecl(id="text_input", label="Input", io_type="text", stream_modes=["batch"], required=True)],
+                    io_outputs=[IOPortDecl(id="text_output", label="Output", io_type="text", stream_modes=["batch"], required=True)],
                 )
             ],
         )
 
-    async def execute_node(self, node_type_id: str, config: dict, input_port_id: str | None, input_data):
+    @classmethod
+    def validate_node_config(cls, node_type_id: str, config: Dict[str, Any], context: Dict[str, Any]) -> List[Dict[str, Any]]:
+        # Return [{"code": "MISSING_X", "severity": "warning"|"error", "message": "..."}].
+        # context = {"node_id", "dag_json", "raw_edges", "existing_slugs"}.
+        return []
+
+    async def execute_node(self, node_type_id: str, config: dict, input_port_id: str | None, input_data: Any):
         return input_data
 ```
 
-### 2. Optional Plugin Translations (`locales/<lang>.json`)
+#### Node Roles & Generic Hooks
+Core discovers special node behavior through **roles** on `NodeManifest.roles` instead of hardcoding node type IDs:
+
+| Role | Meaning |
+| :--- | :--- |
+| `gateway_ingress` / `gateway_egress` | OpenAI-compatible API entry/exit nodes. Ingress declares `model_slug`; implement `get_exposed_model_slugs(config)` if slugs are computed differently. |
+| `provider_capability` | Provider node whose `provider_instance_id` is resolved through `PluginRegistry.get_provider_plugin()`. |
+| `join` | Fan-in merge node (e.g. Context Merge). Implement `merge_messages(messages)`. |
+| `media_stt` / `media_tts` | Audio input/output nodes; TTS/STT providers emit stage events through `app.core.events.stream_event_bus`. |
+| `media_language_guard` | Output language guard/tagger node; exposes `CAP_LANGUAGE_TAGGER`. |
+
+`ui_stage` is the stage label emitted to Studio while the node runs (e.g. `preparing`, `thinking`, `transcribing`, `synthesizing`, `planning`, `generating_exam`, `grading`). Endpoint plugins bind request events with `stream_event_bus.bind(request_id, ...)`; nodes only call `emit_*`.
+
+#### Capabilities (`app/core/contracts.py`)
+Optional features are looked up via `BasePlugin.get_capability(name)` and `PluginRegistry.get_capability(...)`; missing capabilities degrade gracefully. Built-in names:
+
+- `CAP_CHAT_COMPLETION` — endpoint plugin runs Studio chat via the pipeline engine
+- `CAP_STUDIO_TTS` — Studio `/speak` / `/speak-phrase` endpoints
+- `CAP_LANGUAGE_TAGGER` — multilingual `<lang>` tagging for TTS
+- `CAP_USER_SETTINGS_LOOKUP` — read per-session user settings
+- `CAP_EMBEDDING` — provider plugin embedding API used by RAG/LTM
+- `CAP_KNOWLEDGE_STORE` — RAG store presence check
+
+#### Provider Hooks
+Provider plugins (`plugin_category="provider"`, `capability="llm"|"embedding"|"stt"|"tts"`) implement:
+
+- `fetch_provider_models(base_url, api_key)` using helpers from `app.core.provider_http`
+- `test_provider_connection(config)` (receives decrypted `api_key`) using `app.core.outbound_http.make_safe_async_client`
+
+#### Other Hooks
+- `on_app_startup(ctx)` — startup self-checks. Keep `Base.metadata.create_all()` for new tables and call `app.core.schema_checks.ensure_columns` / `ensure_index` for additive schema evolution on existing databases. No Alembic/scaffold migrations.
+- `on_app_shutdown()` — close shared HTTP clients.
+- `collect_chat_turn_metadata(...)` — attach custom metadata to persisted Studio assistant turns.
+- `get_session_metadata(db, sessions)` — enrich Studio chat session listings.
+- `on_session_cleared(db, session_id, pipeline_id)` — clean up plugin-owned per-session state.
+- `get_static_context(config)` — static `llm_context` contribution for on-demand actions (e.g. Custom Variables).
+
+### 3. Optional Router (`ROUTER_AUTH`)
+Add `router.py` exporting `router = APIRouter(...)` and an explicit auth plane:
+
+```python
+ROUTER_AUTH = "admin"  # default: "admin" | "api_key" (for /v1 gateway routes) | "public"
+```
+
+Core no longer sniffs URL prefixes to choose auth. Admin routers (`/api/v1/...`) receive the global admin dependency; `api_key` routers enforce API-key auth internally (OpenAI `/v1` contract); `public` routers are mounted without auth (only for intentional public endpoints).
+
+### 4. Optional Plugin-Contributed Templates
+Add `templates.py` in the plugin folder with `TEMPLATES: List[Dict[str, Any]]` (same schema as `/api/v1/pipelines/templates`). `PluginRegistry` aggregates templates from all installed plugins, deduplicates by template `id`, and hides templates whose DAG references any unavailable node type. Existing template IDs (`spanish_teacher`, `virtual_companion`, `electronics_store_advisor`, `tech_support_bot`, etc.) and Studio URLs stay unchanged.
+
+### 5. Optional Plugin Translations (`locales/<lang>.json`)
 Keep the manifest itself in English and optionally place JSON translation files in `backend/app/plugins/.../my_plugin/locales/pl.json`, `es.json`, etc. `PluginRegistry` automatically loads and attaches them to `manifest.i18n` and `node.i18n`:
 
 ```json
@@ -163,6 +243,3 @@ Keep the manifest itself in English and optionally place JSON translation files 
   }
 }
 ```
-
-### 3. Optional Router & Models
-If your plugin needs custom REST endpoints or SQLite/Postgres tables, drop `router.py` (exporting `router = APIRouter(...)`) and/or `models.py` (inheriting from `app.models.base.Base`) in the same folder. Restart the backend and `PluginRegistry` will auto-register the node, routes, tables, and translations.

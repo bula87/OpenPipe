@@ -57,6 +57,7 @@ class IntentExtractorPlugin(BasePlugin):
                     description="Pair with Condition / Intent Router to send different intents down specialized pipeline branches.",
                     node_class="dependent",
                     placement="middle",
+                    ui_stage="preparing",
                     ui_category="Routing & Flow",
                     icon="compass",
                     color="purple",
@@ -102,6 +103,21 @@ class IntentExtractorPlugin(BasePlugin):
                 ),
             ],
         )
+
+    @classmethod
+    def validate_node_config(
+        cls,
+        node_type_id: str,
+        config: dict,
+        context: dict,
+    ) -> list:
+        if node_type_id == "intent_extractor" and not str((config or {}).get("classifier_provider_id") or "").strip():
+            return [{
+                "code": "MISSING_AUX_PROVIDER",
+                "severity": "warning",
+                "message": f"Select a Classifier LLM Provider on '{node_type_id}'.",
+            }]
+        return []
 
     async def execute_node(
         self,

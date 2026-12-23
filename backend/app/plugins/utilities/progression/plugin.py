@@ -5,13 +5,16 @@ Navigation/Revisiting, and Dual Step-Skip Modes (Direct Skip & Step-Scoped Mini-
 from __future__ import annotations
 
 import logging
+from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import inspect, select, text
+from sqlalchemy import select
 
+from app.core.events import stream_event_bus
 from app.core.llm_context import merge_llm_context, read_llm_context
 from app.core.protocol import PipelineMessage, StreamType, extract_text_data, is_pipeline_error_text
+from app.core.schema_checks import ensure_columns
 from app.database import AsyncSessionLocal, engine
 from app.plugins.base import BasePlugin, PluginStartupContext
 from app.schemas.plugin import PluginManifest
@@ -68,9 +71,17 @@ from .presets import (
 
 logger = logging.getLogger(__name__)
 
-_pending_user_turn: Dict[str, str] = {}
-_pending_transcript: Dict[str, Tuple[str, str]] = {}
-_skip_post_eval_keys: set[str] = set()
+_MAX_PENDING_KEYS = 1024
+_pending_user_turn: "OrderedDict[str, str]" = OrderedDict()
+_pending_transcript: "OrderedDict[str, Tuple[str, str]]" = OrderedDict()
+_skip_post_eval_keys: "OrderedDict[str, None]" = OrderedDict()
+
+
+def _remember(store: "OrderedDict[str, Any]", key: str, value: Any, max_size: int = _MAX_PENDING_KEYS) -> None:
+    store[key] = value
+    store.move_to_end(key)
+    while len(store) > max_size:
+        store.popitem(last=False)
 
 _GATED_PHASES = {
     "welcome_test_in_progress",
@@ -352,22 +363,32 @@ class ProgressionPlugin(BasePlugin):
     @classmethod
     async def on_app_startup(cls, ctx: PluginStartupContext) -> None:
         """Idempotently add new progression_states columns on existing SQLite/Postgres databases."""
-        try:
-            insp = inspect(engine)
-            if "progression_states" not in insp.get_table_names():
-                return
-            cols = {c["name"] for c in insp.get_columns("progression_states")}
-            with engine.begin() as conn:
-                if "welcome_handled" not in cols:
-                    conn.execute(text("ALTER TABLE progression_states ADD COLUMN welcome_handled BOOLEAN NOT NULL DEFAULT 0"))
-                if "plan_json" not in cols:
-                    conn.execute(text("ALTER TABLE progression_states ADD COLUMN plan_json JSON"))
-                if "unlocked_achievements_json" not in cols:
-                    conn.execute(text("ALTER TABLE progression_states ADD COLUMN unlocked_achievements_json JSON"))
-                if "active_tests_json" not in cols:
-                    conn.execute(text("ALTER TABLE progression_states ADD COLUMN active_tests_json JSON"))
-        except Exception as exc:
-            logger.debug("Progression schema check skipped: %s", exc)
+        ensure_columns(
+            engine,
+            "progression_states",
+            [
+                ("welcome_handled", "BOOLEAN NOT NULL DEFAULT 0"),
+                ("plan_json", "JSON"),
+                ("unlocked_achievements_json", "JSON"),
+                ("active_tests_json", "JSON"),
+            ],
+            log_prefix="progression",
+        )
+
+    @classmethod
+    def validate_node_config(
+        cls,
+        node_type_id: str,
+        config: dict,
+        context: dict,
+    ) -> list:
+        if node_type_id == "progression_tracker" and not str((config or {}).get("evaluator_provider_id") or "").strip():
+            return [{
+                "code": "MISSING_AUX_PROVIDER",
+                "severity": "warning",
+                "message": "Select an Evaluator & Exam LLM Provider on Progression Tracker.",
+            }]
+        return []
 
     @classmethod
     def get_manifest(cls) -> PluginManifest:
@@ -398,11 +419,7 @@ class ProgressionPlugin(BasePlugin):
     async def _push_stage(request_id: str, stage: str) -> None:
         if not request_id or not stage:
             return
-        from app.plugins.endpoints.openai_api.plugin import OpenAIApiPlugin
-
-        bridge = OpenAIApiPlugin.get_bridge(request_id)
-        if bridge is not None:
-            await bridge.push_stage(stage)
+        await stream_event_bus.emit_stage(request_id, stage)
 
     async def _ensure_stage_plan(
         self,
@@ -449,6 +466,58 @@ class ProgressionPlugin(BasePlugin):
         await db.commit()
         return plan
 
+    @staticmethod
+    def _record_pending_turn(
+        pid: str,
+        sid: str,
+        user_text: str,
+        msg: PipelineMessage,
+        config: dict,
+    ) -> Tuple[str, str]:
+        key = f"{pid}:{sid}"
+        if user_text:
+            _remember(_pending_user_turn, key, user_text)
+        transcript, summary = _format_recent_transcript(
+            msg, user_text, "", int(config.get("history_turns_window") or 8)
+        )
+        _remember(_pending_transcript, key, (transcript, summary))
+        return transcript, summary
+
+    @staticmethod
+    def _build_read_output(
+        config: dict,
+        msg: PipelineMessage,
+        ctx: dict,
+        prog_ctx: Dict[str, Any],
+        last_exam_result: Optional[Dict[str, Any]],
+    ) -> dict:
+        new_ctx = merge_llm_context(msg, progression=prog_ctx)
+        new_ctx["progression_user_text"] = extract_text_data(msg).strip()
+        new_ctx["progression_stage"] = prog_ctx["stage_id"]
+        new_ctx["progression_phase"] = prog_ctx["phase"]
+        new_ctx["progression_step_mode"] = prog_ctx.get("active_step_mode") or "checking"
+        step_tag = f" step={prog_ctx['active_step_index']}" if prog_ctx.get("active_step_index") else ""
+        new_ctx["trace_summary"] = (
+            f"stage={prog_ctx['stage_id']} ({prog_ctx['readiness_score']}%){step_tag} phase={prog_ctx['phase']}"
+        )
+        new_ctx["trace_details"] = {
+            "stage_id": prog_ctx["stage_id"],
+            "readiness_score": prog_ctx["readiness_score"],
+            "phase": prog_ctx["phase"],
+            "active_step_index": prog_ctx.get("active_step_index"),
+            "completed_milestones": prog_ctx["completed_milestones"],
+            "exam_verdict": last_exam_result["verdict"] if last_exam_result else None,
+        }
+        out = PipelineMessage(
+            session_id=msg.session_id,
+            source_node_id=config.get("node_id", "progression_tracker"),
+            format=msg.format,
+            stream_type=StreamType.NONE,
+            data=msg.data,
+            context=new_ctx,
+        )
+        return {"read_output": out}
+
     async def _execute_read(self, config: dict, msg: PipelineMessage) -> dict:
         ctx = dict(msg.context or {})
         req_id = str(ctx.get("request_id") or "")
@@ -457,16 +526,11 @@ class ProgressionPlugin(BasePlugin):
         key = f"{pid}:{sid}"
         # Clear any stale skip marker from a previous aborted/read-only turn;
         # _skip_post_eval_keys is only meant to skip _execute_update, never _execute_read.
-        _skip_post_eval_keys.discard(key)
+        _skip_post_eval_keys.pop(key, None)
 
         stages = parse_stages(config.get("stages_json"))
         user_text = extract_text_data(msg).strip()
-        if user_text:
-            _pending_user_turn[f"{pid}:{sid}"] = user_text
-        transcript, summary = _format_recent_transcript(
-            msg, user_text, "", int(config.get("history_turns_window") or 8)
-        )
-        _pending_transcript[f"{pid}:{sid}"] = (transcript, summary)
+        transcript, summary = self._record_pending_turn(pid, sid, user_text, msg, config)
 
         eval_pid = str(config.get("evaluator_provider_id") or "").strip()
         classifier_pid = str(config.get("classifier_provider_id") or "").strip() or eval_pid
@@ -624,7 +688,7 @@ class ProgressionPlugin(BasePlugin):
             if early_turn_handled:
                 pass
             elif onboarding_pending and row.phase == "active" and not row.welcome_handled and row.plan_json is None:
-                _skip_post_eval_keys.add(f"{pid}:{sid}")
+                _remember(_skip_post_eval_keys, f"{pid}:{sid}", None)
 
             # ---------------------------------------------------------------
             # A. Brand-new session (or first turn right after onboarding finishes):
@@ -829,7 +893,7 @@ class ProgressionPlugin(BasePlugin):
                         _remove_active_test(row, scopes={"step", "step_check"})
                     if isinstance(row.plan_json, dict) and enable_teach_check:
                         row.plan_json, cur_s = switch_step_mode(row.plan_json, "teaching")
-                        _skip_post_eval_keys.add(f"{pid}:{sid}")
+                        _remember(_skip_post_eval_keys, f"{pid}:{sid}", None)
                         turn_directive = (
                             f"BACK TO TEACHING: The user asked for more explanation before completing the exercises. "
                             f"Re-explain the concepts of Step {cur_s['index'] if cur_s else ''} clearly with fresh examples and answer their question."
@@ -1194,7 +1258,7 @@ class ProgressionPlugin(BasePlugin):
                             updated_plan, cur_s = switch_step_mode(plan, "teaching")
                             row.plan_json = updated_plan
                             nav_handled = True
-                            _skip_post_eval_keys.add(f"{pid}:{sid}")
+                            _remember(_skip_post_eval_keys, f"{pid}:{sid}", None)
                             sp = get_active_subphase(cur_s)
                             turn_directive = (
                                 f"SWITCHED BACK TO TEACHING for Step {cur_s['index'] if cur_s else ''}: "
@@ -1506,7 +1570,7 @@ class ProgressionPlugin(BasePlugin):
                         turn_directive = "No active stage exam was found. Resume normal practice warmly."
 
             if last_exam_result is not None or early_turn_handled:
-                _skip_post_eval_keys.add(f"{pid}:{sid}")
+                _remember(_skip_post_eval_keys, f"{pid}:{sid}", None)
 
             prog_ctx = build_progression_context(
                 stages=stages,
@@ -1527,33 +1591,7 @@ class ProgressionPlugin(BasePlugin):
                 planner_instructions=planner_instructions,
             )
 
-            new_ctx = merge_llm_context(msg, progression=prog_ctx)
-            new_ctx["progression_user_text"] = user_text
-            new_ctx["progression_stage"] = prog_ctx["stage_id"]
-            new_ctx["progression_phase"] = prog_ctx["phase"]
-            new_ctx["progression_step_mode"] = prog_ctx.get("active_step_mode") or "checking"
-            step_tag = f" step={prog_ctx['active_step_index']}" if prog_ctx.get("active_step_index") else ""
-            new_ctx["trace_summary"] = (
-                f"stage={prog_ctx['stage_id']} ({prog_ctx['readiness_score']}%){step_tag} phase={prog_ctx['phase']}"
-            )
-            new_ctx["trace_details"] = {
-                "stage_id": prog_ctx["stage_id"],
-                "readiness_score": prog_ctx["readiness_score"],
-                "phase": prog_ctx["phase"],
-                "active_step_index": prog_ctx.get("active_step_index"),
-                "completed_milestones": prog_ctx["completed_milestones"],
-                "exam_verdict": last_exam_result["verdict"] if last_exam_result else None,
-            }
-
-            out = PipelineMessage(
-                session_id=msg.session_id,
-                source_node_id=config.get("node_id", "progression_tracker"),
-                format=msg.format,
-                stream_type=StreamType.NONE,
-                data=msg.data,
-                context=new_ctx,
-            )
-            return {"read_output": out}
+            return self._build_read_output(config, msg, ctx, prog_ctx, last_exam_result)
 
     async def _execute_update(self, config: dict, msg: PipelineMessage) -> None:
         ctx = dict(msg.context or {})
@@ -1565,7 +1603,7 @@ class ProgressionPlugin(BasePlugin):
 
         key = f"{pid}:{sid}"
         if key in _skip_post_eval_keys:
-            _skip_post_eval_keys.discard(key)
+            _skip_post_eval_keys.pop(key, None)
             _pending_user_turn.pop(key, None)
             _pending_transcript.pop(key, None)
             return
@@ -1771,6 +1809,48 @@ class ProgressionPlugin(BasePlugin):
                         row.phase = "test_ready"
 
             await db.commit()
+
+    @classmethod
+    async def collect_chat_turn_metadata(
+        cls,
+        db: Any,
+        *,
+        pipeline_id: str,
+        session_id: str,
+        raw_user_text: str,
+    ) -> Dict[str, Any]:
+        """Attach exam_result metadata to persisted Studio replies for exam submissions."""
+        if "[OPENPIPE_EXAM_SUBMISSION]" not in (raw_user_text or ""):
+            return {}
+        try:
+            from .exam_toolbox import extract_submitted_exam_id
+
+            submitted_exam_id = extract_submitted_exam_id(raw_user_text)
+            row = (
+                await db.execute(
+                    select(ProgressionRecord).where(
+                        ProgressionRecord.pipeline_id == pipeline_id,
+                        ProgressionRecord.session_key == session_id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if row is None or not isinstance(row.last_evaluation_json, dict):
+                return {}
+            last_eval = row.last_evaluation_json
+            eval_type = last_eval.get("type")
+            eval_exam_id = str(last_eval.get("exam_id") or "").strip()
+            matches_exam = not submitted_exam_id or not eval_exam_id or submitted_exam_id == eval_exam_id
+            if eval_type in (
+                "exam",
+                "welcome_placement",
+                "step_test",
+                "step_check",
+                "practice_quiz",
+            ) and matches_exam:
+                return {"exam_result": last_eval}
+        except Exception as exc:
+            logger.debug("Could not attach exam_result metadata to persisted message: %s", exc)
+        return {}
 
     @classmethod
     async def on_session_cleared(cls, db: Any, session_id: str, pipeline_id: Optional[str] = None) -> None:

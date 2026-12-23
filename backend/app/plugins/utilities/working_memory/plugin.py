@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -30,8 +31,21 @@ Rules:
 4. Output ONLY the updated Markdown bullet summary.
 """
 
+_MAX_PENDING_PROMPTS = 1024
 _active_sweeps: set[asyncio.Task] = set()
-_pending_user_prompt: Dict[str, str] = {}
+_pending_user_prompt: "OrderedDict[str, str]" = OrderedDict()
+
+
+def _remember_prompt(bucket: str, text: str) -> None:
+    _pending_user_prompt[bucket] = text
+    _pending_user_prompt.move_to_end(bucket)
+    while len(_pending_user_prompt) > _MAX_PENDING_PROMPTS:
+        _pending_user_prompt.popitem(last=False)
+
+
+def _escape_like_prefix(prefix: str) -> str:
+    """Escape LIKE wildcards so a pipeline_id/prefix cannot match unrelated session keys."""
+    return prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _resolve_bucket_key(message: PipelineMessage, config: dict) -> str:
@@ -69,6 +83,7 @@ class WorkingMemoryPlugin(BasePlugin):
                     ),
                     node_class="native",
                     placement="middle",
+                    ui_stage="preparing",
                     ui_category="Memory & RAG",
                     icon="brain",
                     color="cyan",
@@ -183,7 +198,7 @@ class WorkingMemoryPlugin(BasePlugin):
         guaranteed_pairs = max(1, int(config.get("guaranteed_pairs", 6) or 6))
         user_text = extract_text_data(msg).strip()
         if user_text:
-            _pending_user_prompt[bucket] = user_text
+            _remember_prompt(bucket, user_text)
 
         summary_text = ""
         history: List[Dict[str, str]] = []

@@ -1,18 +1,19 @@
 """Providers CRUD & Connectivity Test Router."""
 from __future__ import annotations
 
-import io
-import time
 import uuid
-import wave
 from typing import Any, Dict, List, Optional
 
-import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import decrypt_secret, encrypt_secret, validate_outbound_url
+from app.core.provider_http import (
+    extract_model_ids as _extract_model_ids,
+    fetch_models_from_upstream,
+)
+from app.core.registry import PluginRegistry
+from app.core.security import decrypt_secret, encrypt_secret
 from app.database import get_async_db
 from app.models.provider import Provider
 from app.schemas.provider import (
@@ -27,13 +28,6 @@ from app.schemas.provider import (
 router = APIRouter(prefix="/api/v1/providers", tags=["providers"])
 
 _MASK = "••••••••"
-
-_SUBTYPE_BY_TYPE: Dict[str, str] = {
-    "llm": "openai_provider",
-    "embedding": "openai_embeddings_provider",
-    "stt": "openai_stt_provider",
-    "tts": "openai_tts_provider",
-}
 
 
 def _redact_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
@@ -77,129 +71,25 @@ def _to_read(p: Provider) -> ProviderRead:
     )
 
 
-def _extract_model_ids(payload: Any) -> List[str]:
-    """Extract sorted, unique model IDs from OpenAI, Ollama, or plain-list payloads."""
-    if payload is None:
-        return []
-
-    raw_items: Any = None
-    if isinstance(payload, list):
-        raw_items = payload
-    elif isinstance(payload, dict):
-        for key in ("data", "models", "items", "result"):
-            candidate = payload.get(key)
-            if isinstance(candidate, list):
-                raw_items = candidate
-                break
-
-    if not isinstance(raw_items, list):
-        return []
-
-    seen: set[str] = set()
-    models: List[str] = []
-    for item in raw_items:
-        model_id = ""
-        if isinstance(item, str):
-            model_id = item.strip()
-        elif isinstance(item, dict):
-            val = item.get("id") or item.get("name") or item.get("model")
-            if isinstance(val, str):
-                model_id = val.strip()
-        if model_id and model_id not in seen:
-            seen.add(model_id)
-            models.append(model_id)
-
-    models.sort(key=lambda s: s.lower())
-    return models
-
-
 async def _fetch_models_from_upstream(base_url: str, api_key: str) -> FetchModelsResponse:
-    base_url = (base_url or "").strip().rstrip("/")
-    api_key = (api_key or "").strip()
-
-    if not base_url or not (base_url.startswith("http://") or base_url.startswith("https://")):
-        return FetchModelsResponse(
-            ok=False,
-            models=[],
-            message="Base URL must start with http:// or https://",
-        )
-
-    url = f"{base_url}/models"
-    try:
-        validate_outbound_url(url)
-    except ValueError as exc:
-        return FetchModelsResponse(
-            ok=False,
-            models=[],
-            message=f"URL blocked by security policy: {exc}",
-        )
-
-    headers = {"Accept": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-
-    try:
-        async with httpx.AsyncClient(timeout=12.0, follow_redirects=False) as client:
-            resp = await client.get(url, headers=headers)
-            resp.raise_for_status()
-            if not resp.content or not resp.content.strip():
-                return FetchModelsResponse(
-                    ok=True,
-                    models=[],
-                    message="Provider returned an empty response. You can enter a model name manually.",
-                )
-            try:
-                payload = resp.json()
-            except ValueError:
-                return FetchModelsResponse(
-                    ok=True,
-                    models=[],
-                    message="Provider returned non-JSON data. You can enter a model name manually.",
-                )
-            models = _extract_model_ids(payload)
-            if not models:
-                return FetchModelsResponse(
-                    ok=True,
-                    models=[],
-                    message="No models were returned by this endpoint. You can enter a model name manually.",
-                )
-            return FetchModelsResponse(
-                ok=True,
-                models=models,
-                message=f"Found {len(models)} model{'s' if len(models) != 1 else ''}",
-            )
-    except httpx.HTTPStatusError as exc:
-        code = exc.response.status_code
-        detail = ""
+    """Try each provider plugin's model-discovery hook, falling back to the generic probe."""
+    for pcls in PluginRegistry.get_plugins_by_category("provider").values():
         try:
-            err_json = exc.response.json()
-            if isinstance(err_json, dict):
-                err_obj = err_json.get("error")
-                if isinstance(err_obj, dict) and err_obj.get("message"):
-                    detail = f" — {err_obj['message']}"
-                elif isinstance(err_obj, str):
-                    detail = f" — {err_obj}"
-                elif err_json.get("message"):
-                    detail = f" — {err_json['message']}"
+            result = await pcls.fetch_provider_models(base_url, api_key)
         except Exception:
-            pass
-        return FetchModelsResponse(
-            ok=False,
-            models=[],
-            message=f"HTTP {code} from /models{detail}. You can still enter a model name manually.",
-        )
-    except httpx.TimeoutException:
-        return FetchModelsResponse(
-            ok=False,
-            models=[],
-            message="Request timed out while fetching models. You can still enter a model name manually.",
-        )
-    except Exception as exc:
-        return FetchModelsResponse(
-            ok=False,
-            models=[],
-            message=f"Could not fetch models ({exc}). You can still enter a model name manually.",
-        )
+            result = None
+        if isinstance(result, dict) and "ok" in result:
+            return FetchModelsResponse(
+                ok=bool(result.get("ok")),
+                models=list(result.get("models") or []),
+                message=str(result.get("message") or ""),
+            )
+    data = await fetch_models_from_upstream(base_url, api_key)
+    return FetchModelsResponse(
+        ok=bool(data.get("ok")),
+        models=list(data.get("models") or []),
+        message=str(data.get("message") or ""),
+    )
 
 
 @router.post("/fetch-models", response_model=FetchModelsResponse)
@@ -240,8 +130,10 @@ async def update_provider(provider_id: str, body: ProviderUpdate, db: AsyncSessi
         p.plugin_type = next_type
         if body.plugin_subtype and body.plugin_subtype.strip():
             p.plugin_subtype = body.plugin_subtype.strip()
-        elif next_type in _SUBTYPE_BY_TYPE:
-            p.plugin_subtype = _SUBTYPE_BY_TYPE[next_type]
+        else:
+            default_subtype = PluginRegistry.get_default_provider_subtype(next_type)
+            if default_subtype:
+                p.plugin_subtype = default_subtype
     elif body.plugin_subtype is not None and body.plugin_subtype.strip():
         p.plugin_subtype = body.plugin_subtype.strip()
     if body.config is not None:
@@ -265,8 +157,8 @@ async def duplicate_provider(
     next_type = (body.plugin_type.strip() if (body and body.plugin_type and body.plugin_type.strip()) else p.plugin_type)
     if body and body.plugin_subtype and body.plugin_subtype.strip():
         next_subtype = body.plugin_subtype.strip()
-    elif next_type != p.plugin_type and next_type in _SUBTYPE_BY_TYPE:
-        next_subtype = _SUBTYPE_BY_TYPE[next_type]
+    elif next_type != p.plugin_type:
+        next_subtype = PluginRegistry.get_default_provider_subtype(next_type) or p.plugin_subtype
     else:
         next_subtype = p.plugin_subtype
 
@@ -309,95 +201,23 @@ async def fetch_existing_provider_models(provider_id: str, db: AsyncSession = De
     return await _fetch_models_from_upstream(base_url, api_key)
 
 
-def _make_tiny_silence_wav(duration_sec: float = 0.2, sample_rate: int = 16000) -> bytes:
-    buf = io.BytesIO()
-    n_frames = max(160, int(duration_sec * sample_rate))
-    with wave.open(buf, "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sample_rate)
-        wf.writeframes(b"\x00\x00" * n_frames)
-    return buf.getvalue()
-
-
 @router.post("/{provider_id}/test")
 async def test_provider_connection(provider_id: str, db: AsyncSession = Depends(get_async_db)):
     p = (await db.execute(select(Provider).where(Provider.id == provider_id))).scalar_one_or_none()
     if p is None:
         raise HTTPException(status_code=404, detail="Provider not found")
-    cfg = p.config or {}
-    base_url = str(cfg.get("base_url") or "https://api.openai.com/v1").rstrip("/")
-    api_key = decrypt_secret(str(cfg.get("api_key") or ""))
-    model = str(cfg.get("model") or "")
-    try:
-        validate_outbound_url(base_url)
-    except ValueError as exc:
-        return {"ok": False, "latency_ms": 0.0, "message": f"URL blocked by security policy: {exc}"}
-    headers: Dict[str, str] = {}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-
-    t0 = time.perf_counter()
-    timeout_secs = 60.0 if p.plugin_type in ("stt", "tts") else 20.0
-    try:
-        async with httpx.AsyncClient(timeout=timeout_secs, follow_redirects=False) as client:
-            if p.plugin_type == "embedding":
-                resp = await client.post(
-                    f"{base_url}/embeddings",
-                    headers={**headers, "Content-Type": "application/json"},
-                    json={"model": model, "input": "ping"},
-                )
-            elif p.plugin_type == "stt":
-                wav_bytes = _make_tiny_silence_wav()
-                resp = await client.post(
-                    f"{base_url}/audio/transcriptions",
-                    headers=headers,
-                    data={"model": model, "response_format": "json"},
-                    files={"file": ("ping.wav", wav_bytes, "audio/wav")},
-                )
-            elif p.plugin_type == "tts":
-                resp = await client.post(
-                    f"{base_url}/audio/speech",
-                    headers={**headers, "Content-Type": "application/json"},
-                    json={"model": model, "input": "OK", "voice": "alloy", "response_format": "wav"},
-                )
-            else:
-                resp = await client.post(
-                    f"{base_url}/chat/completions",
-                    headers={**headers, "Content-Type": "application/json"},
-                    json={"model": model, "messages": [{"role": "user", "content": "Reply with OK"}], "max_tokens": 8},
-                )
-            resp.raise_for_status()
-            ms = round((time.perf_counter() - t0) * 1000.0, 1)
-            extra = f" • {len(resp.content) / 1024:.1f} KB audio" if p.plugin_type == "tts" else ""
-            return {
-                "ok": True,
-                "latency_ms": ms,
-                "status_code": resp.status_code,
-                "message": f"Connected to {model} ({ms} ms{extra})",
-            }
-    except httpx.TimeoutException:
-        ms = round((time.perf_counter() - t0) * 1000.0, 1)
-        return {
-            "ok": False,
-            "latency_ms": ms,
-            "message": f"Timed out after {int(timeout_secs)}s — model may still be loading into GPU memory. Try again.",
-        }
-    except httpx.HTTPStatusError as exc:
-        ms = round((time.perf_counter() - t0) * 1000.0, 1)
-        detail = ""
+    cfg = dict(p.config or {})
+    cfg["api_key"] = decrypt_secret(str(cfg.get("api_key") or ""))
+    pcls = PluginRegistry.get_provider_plugin(p.plugin_type, p.plugin_subtype)
+    if pcls is not None:
         try:
-            body_json = exc.response.json()
-            if isinstance(body_json, dict):
-                err_obj = body_json.get("error")
-                if isinstance(err_obj, dict) and err_obj.get("message"):
-                    detail = f" — {err_obj['message']}"
-                elif body_json.get("detail"):
-                    detail = f" — {body_json['detail']}"
-        except Exception:
-            pass
-        return {"ok": False, "latency_ms": ms, "message": f"HTTP {exc.response.status_code}{detail}"}
-    except Exception as exc:
-        ms = round((time.perf_counter() - t0) * 1000.0, 1)
-        msg = str(exc).strip() or type(exc).__name__
-        return {"ok": False, "latency_ms": ms, "message": msg}
+            result = await pcls.test_provider_connection(cfg)
+        except Exception as exc:
+            result = {"ok": False, "latency_ms": 0.0, "message": str(exc).strip() or type(exc).__name__}
+        if isinstance(result, dict) and "ok" in result:
+            return result
+    return {
+        "ok": False,
+        "latency_ms": 0.0,
+        "message": f"No provider plugin available to test capability '{p.plugin_type}'.",
+    }

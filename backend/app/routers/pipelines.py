@@ -23,7 +23,7 @@ from app.schemas.pipeline import (
     PipelineRead,
     PipelineUpdate,
 )
-from app.services.templates import TEMPLATES, get_template
+from app.services.templates import get_template, get_templates
 
 router = APIRouter(prefix="/api/v1/pipelines", tags=["pipelines"])
 
@@ -82,13 +82,15 @@ async def _validate_dag(
     warnings: List[Dict[str, Any]] = []
     edge_results: List[Dict[str, Any]] = []
 
-    ingress_nodes = [n for n in raw_nodes if (n.get("data") or {}).get("plugin_type") == "openai_api_ingress"]
-    egress_nodes = [n for n in raw_nodes if (n.get("data") or {}).get("plugin_type") == "openai_api_egress"]
+    ingress_nodes = PluginRegistry.find_dag_nodes_by_role(dag_json, "gateway_ingress")
+    egress_nodes = PluginRegistry.find_dag_nodes_by_role(dag_json, "gateway_egress")
+    ingress_label = PluginRegistry.role_label("gateway_ingress", "OpenAI API Input")
+    egress_label = PluginRegistry.role_label("gateway_egress", "OpenAI API Output")
 
     if not ingress_nodes:
-        errors.append({"code": "MISSING_INGRESS", "severity": "error", "node_id": None, "message": "Pipeline needs an 'OpenAI API Input' node."})
+        errors.append({"code": "MISSING_INGRESS", "severity": "error", "node_id": None, "message": f"Pipeline needs an '{ingress_label}' node."})
     if not egress_nodes:
-        errors.append({"code": "MISSING_EGRESS", "severity": "error", "node_id": None, "message": "Pipeline needs an 'OpenAI API Output' node."})
+        errors.append({"code": "MISSING_EGRESS", "severity": "error", "node_id": None, "message": f"Pipeline needs an '{egress_label}' node."})
 
     # Check model slugs & required provider fields
     existing_slugs: Dict[str, str] = {}
@@ -104,47 +106,34 @@ async def _validate_dag(
         nid = n["id"]
         nd = n.get("data") or {}
         ptype = nd.get("plugin_type", "")
-        if ptype == "openai_api_ingress":
-            slug = str(nd.get("model_slug") or "").strip()
-            if not slug:
-                errors.append({"code": "MISSING_MODEL_SLUG", "severity": "error", "node_id": nid, "message": "OpenAI API Input requires a Model Slug."})
-            elif slug in existing_slugs:
-                warnings.append({"code": "DUPLICATE_MODEL_SLUG", "severity": "warning", "node_id": nid, "message": f"Model slug '{slug}' is already exposed by enabled pipeline '{existing_slugs[slug]}'."})
-        elif ptype == "universal_llm":
-            if not str(nd.get("provider_instance_id") or "").strip():
-                errors.append({"code": "MISSING_PROVIDER", "severity": "error", "node_id": nid, "message": "LLM Processor requires a Primary LLM Provider."})
-        elif ptype == "universal_embedding":
-            if not str(nd.get("provider_instance_id") or "").strip():
-                errors.append({"code": "MISSING_PROVIDER", "severity": "error", "node_id": nid, "message": "Text Embedder requires a Primary Embedding Provider."})
-        elif ptype in ("intent_extractor", "emotion_analyzer"):
-            if not str(nd.get("classifier_provider_id") or "").strip():
-                warnings.append({"code": "MISSING_AUX_PROVIDER", "severity": "warning", "node_id": nid, "message": f"Select a Classifier LLM Provider on '{ptype}'."})
-        elif ptype == "query_rewriter":
-            if not str(nd.get("rewriter_provider_id") or "").strip():
-                warnings.append({"code": "MISSING_AUX_PROVIDER", "severity": "warning", "node_id": nid, "message": "Select a Rewriter LLM Provider."})
-        elif ptype == "output_critic":
-            if not str(nd.get("critic_provider_id") or "").strip():
-                warnings.append({"code": "MISSING_AUX_PROVIDER", "severity": "warning", "node_id": nid, "message": "Select a Critic LLM Provider."})
-        elif ptype == "progression_tracker":
-            if not str(nd.get("evaluator_provider_id") or "").strip():
-                warnings.append({"code": "MISSING_AUX_PROVIDER", "severity": "warning", "node_id": nid, "message": "Select an Evaluator & Exam LLM Provider on Progression Tracker."})
-        elif ptype == "rag_retrieval":
-            scope = str(nd.get("memory_scope") or "pipeline_global")
-            if scope == "pipeline_global" and not str(nd.get("knowledge_base_id") or "").strip():
-                warnings.append({"code": "MISSING_KNOWLEDGE_BASE", "severity": "warning", "node_id": nid, "message": "Select a Knowledge Base on 'Search Knowledge Base'."})
-        elif ptype == "persona":
-            if not str(nd.get("character_definition") or "").strip():
-                warnings.append({"code": "EMPTY_PERSONA", "severity": "warning", "node_id": nid, "message": "Role / Persona has an empty Role / Character Definition."})
-        elif ptype == "session_state":
-            has_update_wire = any(
-                e.get("target") == nid and e.get("targetHandle") == "update_input"
-                for e in raw_edges
-            )
-            if has_update_wire and not str(nd.get("updater_provider_id") or "").strip():
-                warnings.append({"code": "MISSING_AUX_PROVIDER", "severity": "warning", "node_id": nid, "message": "Session State has update_input wired — select a State Updater LLM Provider so state updates after each turn."})
-        elif ptype == "text_inject":
-            if not str(nd.get("message_text") or "").strip() and not str(nd.get("message_variants") or "").strip():
-                warnings.append({"code": "EMPTY_TEXT_INJECT", "severity": "warning", "node_id": nid, "message": "Text Inject has both Message Text and Random Variants empty."})
+        if ptype and PluginRegistry.get_node_manifest(ptype) is None:
+            errors.append({
+                "code": "UNKNOWN_NODE_TYPE",
+                "severity": "error",
+                "node_id": nid,
+                "message": f"Node uses unknown or unavailable type '{ptype}' (is its plugin folder installed?).",
+            })
+            continue
+        ctx = {
+            "node_id": nid,
+            "dag_json": dag_json,
+            "raw_edges": raw_edges,
+            "existing_slugs": existing_slugs,
+        }
+        for issue in PluginRegistry.validate_node_config(ptype, nd, ctx):
+            if not isinstance(issue, dict):
+                continue
+            sev = str(issue.get("severity") or "error")
+            entry = {
+                "code": issue.get("code") or "VALIDATION_ERROR",
+                "severity": sev,
+                "node_id": nid,
+                "message": str(issue.get("message") or ""),
+            }
+            if sev == "warning":
+                warnings.append(entry)
+            else:
+                errors.append(entry)
 
     # Edge compatibility
     sev_map = {
@@ -189,7 +178,7 @@ async def _validate_dag(
             for nxt in adj.get(cur, []):
                 q.append(nxt)
         if not reached:
-            errors.append({"code": "NO_PATH_TO_EGRESS", "severity": "error", "node_id": None, "message": "No connected path from OpenAI API Input to OpenAI API Output."})
+            errors.append({"code": "NO_PATH_TO_EGRESS", "severity": "error", "node_id": None, "message": f"No connected path from {ingress_label} to {egress_label}."})
 
     return {
         "valid": len(errors) == 0,
@@ -203,7 +192,7 @@ async def _validate_dag(
 async def list_templates():
     return [
         {"id": t["id"], "name": t["name"], "description": t["description"], "default_slug": t["default_slug"], "node_count": len(t["dag_json"]["nodes"])}
-        for t in TEMPLATES
+        for t in get_templates()
     ]
 
 
@@ -214,9 +203,9 @@ async def create_from_template(body: PipelineFromTemplate, db: AsyncSession = De
         raise HTTPException(status_code=404, detail=f"Template '{body.template_id}' not found")
     dag = tpl["dag_json"]
     if body.model_slug and body.model_slug.strip():
-        for n in dag.get("nodes") or []:
-            if (n.get("data") or {}).get("plugin_type") == "openai_api_ingress":
-                n["data"]["model_slug"] = body.model_slug.strip()
+        for n in PluginRegistry.find_dag_nodes_by_role(dag, "gateway_ingress"):
+            data = n.setdefault("data", {})
+            data["model_slug"] = body.model_slug.strip()
     p = Pipeline(
         id=str(uuid.uuid4()),
         name=(body.name or tpl["name"]).strip(),
@@ -286,10 +275,10 @@ async def duplicate_pipeline(pipeline_id: str, body: PipelineDuplicate = Pipelin
     if src is None:
         raise HTTPException(status_code=404, detail="Pipeline not found")
     dag_copy = copy.deepcopy(src.dag_json or {"nodes": [], "edges": []})
-    for n in dag_copy.get("nodes") or []:
-        if (n.get("data") or {}).get("plugin_type") == "openai_api_ingress":
-            old_slug = str(n["data"].get("model_slug") or "model")
-            n["data"]["model_slug"] = f"{old_slug}-copy"
+    for n in PluginRegistry.find_dag_nodes_by_role(dag_copy, "gateway_ingress"):
+        data = n.setdefault("data", {})
+        old_slug = str(data.get("model_slug") or "model")
+        data["model_slug"] = f"{old_slug}-copy"
     dup = Pipeline(
         id=str(uuid.uuid4()),
         name=(body.name or f"{src.name} (Copy)").strip(),

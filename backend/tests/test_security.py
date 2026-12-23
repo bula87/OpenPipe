@@ -213,16 +213,20 @@ def test_ssrf_blocks_cgnat_and_numeric_ip_tricks():
             validate_outbound_url(bad, allow_private=False)
 
 
-def test_client_ip_ignores_spoofable_x_forwarded_for():
+def test_client_ip_honors_x_real_ip_only_from_trusted_proxy():
     from starlette.requests import Request
 
     from app.core.rate_limit import get_client_ip
 
-    def _req(headers):
-        return Request({"type": "http", "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()], "client": ("9.9.9.9", 1)})
+    def _req(headers, peer="9.9.9.9"):
+        return Request({"type": "http", "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()], "client": (peer, 1)})
 
+    # Untrusted direct peer: forwarding headers are ignored (no spoofing).
     assert get_client_ip(_req({"X-Forwarded-For": "1.2.3.4"})) == "9.9.9.9"
-    assert get_client_ip(_req({"X-Forwarded-For": "1.2.3.4", "X-Real-IP": "5.6.7.8"})) == "5.6.7.8"
+    assert get_client_ip(_req({"X-Forwarded-For": "1.2.3.4", "X-Real-IP": "5.6.7.8"})) == "9.9.9.9"
+    # Trusted bundled Nginx peer: X-Real-IP is honored, X-Forwarded-For is still ignored.
+    assert get_client_ip(_req({"X-Forwarded-For": "1.2.3.4", "X-Real-IP": "5.6.7.8"}, peer="127.0.0.1")) == "5.6.7.8"
+    assert get_client_ip(_req({"X-Forwarded-For": "1.2.3.4"}, peer="127.0.0.1")) == "127.0.0.1"
 
 
 def test_cookie_authenticated_writes_reject_cross_origin(client):

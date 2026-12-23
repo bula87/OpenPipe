@@ -6,10 +6,10 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import inspect as sa_inspect
-from sqlalchemy import select, text
+from sqlalchemy import select
 
 from app.core.registry import PluginRegistry
+from app.core.schema_checks import ensure_columns
 from app.core.security import (
     encrypt_secret,
     get_or_create_setup_code,
@@ -69,15 +69,15 @@ def _init_admin_security_state() -> None:
 
 def _migrate_api_key_rate_limit_columns() -> None:
     """Add per-key rate-limit columns to existing api_keys tables if missing."""
-    try:
-        cols = {c["name"] for c in sa_inspect(engine).get_columns("api_keys")}
-        with engine.begin() as conn:
-            if "rate_limit_per_min" not in cols:
-                conn.execute(text("ALTER TABLE api_keys ADD COLUMN rate_limit_per_min INTEGER"))
-            if "rate_limit_per_day" not in cols:
-                conn.execute(text("ALTER TABLE api_keys ADD COLUMN rate_limit_per_day INTEGER"))
-    except Exception as exc:
-        logger.warning("api_keys rate-limit column migration skipped: %s", exc)
+    ensure_columns(
+        engine,
+        "api_keys",
+        [
+            ("rate_limit_per_min", "INTEGER"),
+            ("rate_limit_per_day", "INTEGER"),
+        ],
+        log_prefix="api_keys",
+    )
 
 
 @asynccontextmanager

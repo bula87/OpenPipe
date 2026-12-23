@@ -86,6 +86,21 @@ class EmotionAnalyzerPlugin(BasePlugin):
             ],
         )
 
+    @classmethod
+    def validate_node_config(
+        cls,
+        node_type_id: str,
+        config: dict,
+        context: dict,
+    ) -> list:
+        if node_type_id == "emotion_analyzer" and not str((config or {}).get("classifier_provider_id") or "").strip():
+            return [{
+                "code": "MISSING_AUX_PROVIDER",
+                "severity": "warning",
+                "message": f"Select a Classifier LLM Provider on '{node_type_id}'.",
+            }]
+        return []
+
     async def execute_node(
         self,
         node_type_id: str,

@@ -14,13 +14,14 @@ from typing import Any, List, Optional
 
 from sqlalchemy import select
 
+from app.core.contracts import CAP_EMBEDDING, CAP_KNOWLEDGE_STORE
 from app.core.llm_context import merge_llm_context, read_llm_context
 from app.core.protocol import PipelineMessage, extract_text_data, is_pipeline_error_text
+from app.core.registry import PluginRegistry
 from app.database import AsyncSessionLocal
 from app.engine.llm_helper import call_llm_batch
 from app.models.provider import Provider
 from app.plugins.base import BasePlugin
-from app.plugins.providers.openai_embeddings.plugin import OpenAIEmbeddingsPlugin
 from app.schemas.plugin import IOPortDecl, LlmContextContribution, NodeManifest, PluginManifest
 
 from .models import KnowledgeBase, RagChunk, RagDocument
@@ -56,7 +57,19 @@ def _memory_scope_schema(default: str) -> dict:
     }
 
 
+class _KnowledgeStoreCapability:
+    async def has_any_chunks(self, db: Any) -> bool:
+        row = (await db.execute(select(RagChunk.id).limit(1))).scalar_one_or_none()
+        return row is not None
+
+
 class RagPlugin(BasePlugin):
+    @classmethod
+    def get_capability(cls, name: str) -> Any:
+        if name == CAP_KNOWLEDGE_STORE:
+            return _KnowledgeStoreCapability()
+        return None
+
     @classmethod
     def get_manifest(cls) -> PluginManifest:
         return PluginManifest(
@@ -75,6 +88,7 @@ class RagPlugin(BasePlugin):
                     ),
                     node_class="native",
                     placement="middle",
+                    ui_stage="preparing",
                     ui_category="Memory & RAG",
                     icon="book",
                     color="amber",
@@ -110,6 +124,7 @@ class RagPlugin(BasePlugin):
                     description="Retrieves durable facts learned about this user/session and stamps memory.semantic_facts.",
                     node_class="native",
                     placement="middle",
+                    ui_stage="preparing",
                     ui_category="Memory & RAG",
                     icon="brain",
                     color="violet",
@@ -212,6 +227,23 @@ class RagPlugin(BasePlugin):
                 ),
             ],
         )
+
+    @classmethod
+    def validate_node_config(
+        cls,
+        node_type_id: str,
+        config: dict,
+        context: dict,
+    ) -> list:
+        if node_type_id == "rag_retrieval":
+            scope = str((config or {}).get("memory_scope") or "pipeline_global")
+            if scope == "pipeline_global" and not str((config or {}).get("knowledge_base_id") or "").strip():
+                return [{
+                    "code": "MISSING_KNOWLEDGE_BASE",
+                    "severity": "warning",
+                    "message": "Select a Knowledge Base on 'Search Knowledge Base'.",
+                }]
+        return []
 
     async def execute_node(
         self,
@@ -330,10 +362,12 @@ class RagPlugin(BasePlugin):
             if emb_pid:
                 prov = (await db.execute(select(Provider).where(Provider.id == emb_pid))).scalar_one_or_none()
                 if prov and prov.config:
-                    try:
-                        vec = await OpenAIEmbeddingsPlugin.embed_text(prov.config, extracted)
-                    except Exception as exc:
-                        logger.warning("LTM embedding failed (%s); storing keyword-only", exc)
+                    embed_cap = PluginRegistry.get_capability(CAP_EMBEDDING)
+                    if embed_cap is not None:
+                        try:
+                            vec = await embed_cap.embed_text(prov.config, extracted)
+                        except Exception as exc:
+                            logger.warning("LTM embedding failed (%s); storing keyword-only", exc)
 
             doc = (
                 await db.execute(

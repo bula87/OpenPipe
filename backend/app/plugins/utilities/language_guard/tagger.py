@@ -16,10 +16,10 @@ import logging
 import re
 from typing import Iterable, List, Optional, Sequence, Set, Tuple
 
+from app.core.language import language_name_to_code
 from app.core.llm_prompt import LANGUAGE_NAMES
+from app.core.text import strip_markdown_for_speech
 from app.engine.llm_helper import call_llm_batch
-from app.plugins.providers.openai_tts.plugin import strip_markdown_for_speech
-from app.plugins.utilities.user_settings.plugin import language_name_to_code
 
 logger = logging.getLogger(__name__)
 

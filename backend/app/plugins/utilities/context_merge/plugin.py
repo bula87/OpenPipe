@@ -102,6 +102,11 @@ class ContextMergePlugin(BasePlugin):
     JOIN_NODE_TYPE_IDS = frozenset({"context_merge"})
 
     @classmethod
+    def merge_messages(cls, messages: List[Any]) -> Any:
+        msgs = [m for m in messages if isinstance(m, PipelineMessage)]
+        return merge_messages(msgs) if msgs else (messages[0] if messages else None)
+
+    @classmethod
     def get_manifest(cls) -> PluginManifest:
         return PluginManifest(
             plugin_id="context_merge_utility",
@@ -116,6 +121,7 @@ class ContextMergePlugin(BasePlugin):
                     description="Connect any number of parallel upstream branches (RAG, Working Memory, Session State, Persona, Intent) into this join node before the LLM.",
                     node_class="native",
                     placement="middle",
+                    roles=["join"],
                     ui_category="Routing & Flow",
                     icon="git-merge",
                     color="amber",

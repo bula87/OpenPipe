@@ -12,9 +12,12 @@ from __future__ import annotations
 
 from typing import Any, List
 
+from app.core.contracts import CAP_LANGUAGE_TAGGER, CAP_USER_SETTINGS_LOOKUP
+from app.core.language import language_name_to_code
 from app.core.llm_context import read_llm_context
 from app.core.llm_prompt import LANGUAGE_NAMES, language_display_name
 from app.core.protocol import PayloadFormat, PipelineMessage, StreamType, extract_text_data, is_pipeline_error_text
+from app.core.registry import PluginRegistry
 from app.engine.llm_helper import call_llm_batch
 from app.plugins.base import BasePlugin
 from app.plugins.utilities.language_guard.tagger import (
@@ -22,7 +25,6 @@ from app.plugins.utilities.language_guard.tagger import (
     normalize_lang_code,
     tag_text_hybrid,
 )
-from app.plugins.utilities.user_settings.plugin import language_name_to_code
 from app.schemas.plugin import IOPortDecl, NodeManifest, PluginManifest
 
 _DETECT_PROMPT = (
@@ -71,7 +73,65 @@ def resolve_guard_languages(config: dict, llm_ctx: dict) -> tuple[str, List[str]
     return primary, secondary
 
 
+class _LanguageTaggerService:
+    """Capability consumed by Studio TTS / on-demand Listen routes."""
+
+    def normalize_lang_code(self, raw: Any) -> str:
+        return normalize_lang_code(str(raw) if raw is not None else "")
+
+    async def tag_for_session(
+        self,
+        db: Any,
+        *,
+        pipeline_id: str,
+        session_id: str,
+        dag_json: Any = None,
+        lang_cfg: dict,
+        text: str,
+    ) -> Any:
+        op_mode = str(lang_cfg.get("operation_mode") or "").strip().lower()
+        if not op_mode:
+            op_mode = (
+                "guard_only"
+                if (lang_cfg.get("detection_provider_id") or lang_cfg.get("translation_provider_id"))
+                else "tag_for_tts"
+            )
+        if op_mode not in ("tag_for_tts", "guard_and_tag"):
+            return None
+
+        llm_ctx: dict = {"user_settings": {}, "system_variables": {}}
+        lookup = PluginRegistry.get_capability(CAP_USER_SETTINGS_LOOKUP)
+        if lookup is not None:
+            try:
+                llm_ctx["user_settings"] = await lookup.get_session_settings(db, pipeline_id, session_id)
+            except Exception:
+                llm_ctx["user_settings"] = {}
+        try:
+            static = PluginRegistry.collect_dag_static_context(dag_json or {})
+            llm_ctx["system_variables"] = dict(static.get("system_variables") or {})
+        except Exception:
+            pass
+
+        primary_lang, secondary_langs = resolve_guard_languages(lang_cfg, llm_ctx)
+        tagged, _note = await tag_text_hybrid(
+            text,
+            primary_lang=primary_lang,
+            secondary_langs=secondary_langs,
+            strategy=str(lang_cfg.get("tagging_strategy") or "hybrid"),
+            tagger_provider_id=lang_cfg.get("tagger_provider_id"),
+            failover_provider_id=lang_cfg.get("failover_provider_id"),
+            session_id=session_id,
+        )
+        return tagged
+
+
 class LanguageGuardPlugin(BasePlugin):
+    @classmethod
+    def get_capability(cls, name: str) -> Any:
+        if name == CAP_LANGUAGE_TAGGER:
+            return _LanguageTaggerService()
+        return None
+
     @classmethod
     def get_manifest(cls) -> PluginManifest:
         return PluginManifest(
@@ -93,6 +153,7 @@ class LanguageGuardPlugin(BasePlugin):
                     ),
                     node_class="dependent",
                     placement="middle",
+                    roles=["media_language_guard"],
                     ui_category="Guardrails & Quality",
                     icon="languages",
                     color="teal",

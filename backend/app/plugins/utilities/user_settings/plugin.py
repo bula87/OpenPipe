@@ -15,6 +15,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import select
 
+from app.core.contracts import CAP_USER_SETTINGS_LOOKUP
+from app.core.language import LANGUAGE_PATTERNS as _CORE_LANGUAGE_PATTERNS
+from app.core.language import language_name_to_code
 from app.core.llm_context import merge_llm_context
 from app.core.protocol import PipelineMessage, StreamType, extract_text_data
 from app.database import AsyncSessionLocal
@@ -57,37 +60,14 @@ DEFAULT_FIELDS_JSON = json.dumps(
     indent=2,
 )
 
-# Canonical language name + ISO-639-1 code + multilingual patterns for instant deterministic extraction
-_LANGUAGE_PATTERNS: List[Tuple[str, str, re.Pattern[str]]] = [
-    ("Polish", "pl", re.compile(r"\b(?:polish|polsku|polski|polskim|po\s+polsku|język\s+polski|jezyk\s+polski)\b", re.I)),
-    ("English", "en", re.compile(r"\b(?:english|angielsku|angielski|po\s+angielsku|inglés|ingles|englisch)\b", re.I)),
-    ("German", "de", re.compile(r"\b(?:german|deutsch|niemiecku|niemiecki|alemán|aleman)\b", re.I)),
-    ("French", "fr", re.compile(r"\b(?:french|français|francais|francusku|francuski|francés|frances)\b", re.I)),
-    ("Ukrainian", "uk", re.compile(r"\b(?:ukrainian|українськ\w*|ukraińsku|ukraiński|ukrainsku|ukrainski)\b", re.I)),
-    ("Italian", "it", re.compile(r"\b(?:italian|italiano|włosku|włoski|wlosku|wloski)\b", re.I)),
-    ("Portuguese", "pt", re.compile(r"\b(?:portuguese|português|portugues|portugalsku|portugalski)\b", re.I)),
-    ("Japanese", "ja", re.compile(r"\b(?:japanese|japońsku|japoński|日本語)\b", re.I)),
-    ("Korean", "ko", re.compile(r"\b(?:korean|koreańsku|koreański|한국어)\b", re.I)),
-    ("Chinese", "zh", re.compile(r"\b(?:chinese|mandarin|chińsku|chiński|中文)\b", re.I)),
-]
+# Shared language patterns live in app.core.language so plugins never import each other.
+_LANGUAGE_PATTERNS: List[Tuple[str, str, re.Pattern[str]]] = list(_CORE_LANGUAGE_PATTERNS)
 
 _PREF_CHANGE_HINT_RE = re.compile(
     r"\b(?:switch|change|use|prefer|speak|explain|zmień|zmien|przejdź|przejdz|wolę|wole|mów|mow|tłumacz|tlumacz|"
     r"po\s+polsku|po\s+angielsku|in\s+polish|in\s+english|in\s+german|in\s+french|accents|akcent\w*|settings|ustawieni\w*)\b",
     re.I,
 )
-
-
-def language_name_to_code(name: str) -> str:
-    low = (name or "").strip().lower()
-    if not low:
-        return ""
-    if len(low) == 2:
-        return low
-    for canon, code, pat in _LANGUAGE_PATTERNS:
-        if low == canon.lower() or pat.search(low):
-            return code
-    return ""
 
 
 def parse_fields_schema(raw: Any) -> List[Dict[str, Any]]:
@@ -259,6 +239,21 @@ async def _llm_extract_settings(
         return {}
 
 
+class _UserSettingsLookupService:
+    """Read-only lookup of per-session settings used by other plugins via core capability."""
+
+    async def get_session_settings(self, db: Any, pipeline_id: str, session_key: str) -> Dict[str, Any]:
+        row = (
+            await db.execute(
+                select(UserSettingsRecord).where(
+                    UserSettingsRecord.pipeline_id == pipeline_id,
+                    UserSettingsRecord.session_key == session_key,
+                )
+            )
+        ).scalar_one_or_none()
+        return dict(row.settings_json or {}) if row is not None else {}
+
+
 class UserSettingsPlugin(BasePlugin):
     @classmethod
     def get_manifest(cls) -> PluginManifest:
@@ -281,6 +276,7 @@ class UserSettingsPlugin(BasePlugin):
                     ),
                     node_class="native",
                     placement="middle",
+                    ui_stage="preparing",
                     ui_category="Context",
                     icon="user-cog",
                     color="violet",
@@ -361,6 +357,12 @@ class UserSettingsPlugin(BasePlugin):
                 ),
             ],
         )
+
+    @classmethod
+    def get_capability(cls, name: str) -> Any:
+        if name == CAP_USER_SETTINGS_LOOKUP:
+            return _UserSettingsLookupService()
+        return None
 
     async def execute_node(
         self,

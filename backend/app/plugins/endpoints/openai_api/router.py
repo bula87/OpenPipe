@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.protocol import PayloadFormat, PipelineMessage, StreamType, is_pipeline_error_text
 from app.core.rate_limit import get_client_ip, rate_limiter
+from app.core.registry import PluginRegistry
 from app.core.settings import settings
 from app.core.trace import RunTrace, trace_store
 from app.database import AsyncSessionLocal, get_async_db
@@ -29,10 +30,14 @@ from app.engine.model_router import list_exposed_models, resolve_model_route
 from app.models.api_key import ApiKey, GatewaySetting
 from app.models.chat_session import ChatMessage, ChatSession
 from app.routers.api_keys import load_gateway_rate_limits
+from app.services.chat_messages import prune_session_messages
 
 from .plugin import OpenAIApiPlugin, RequestBridge
 
 logger = logging.getLogger(__name__)
+
+# Gateway router enforces OpenPipe Bearer API key auth internally per endpoint.
+ROUTER_AUTH = "api_key"
 
 router = APIRouter(prefix="/v1", tags=["openai-compatible-api"])
 
@@ -579,40 +584,18 @@ async def execute_chat_completions(
                 assistant_text = f"[Pipeline Error]: {bridge.error_message}"
 
             metadata_json: Optional[Dict[str, Any]] = None
-            if "[OPENPIPE_EXAM_SUBMISSION]" in raw_user_text:
-                try:
-                    from app.plugins.utilities.progression.exam_toolbox import extract_submitted_exam_id
-                    from app.plugins.utilities.progression.models import ProgressionRecord
-
-                    submitted_exam_id = extract_submitted_exam_id(raw_user_text)
-                    async with AsyncSessionLocal() as prog_db:
-                        prog_row = (
-                            await prog_db.execute(
-                                select(ProgressionRecord).where(
-                                    ProgressionRecord.pipeline_id == route.pipeline.id,
-                                    ProgressionRecord.session_key == persisted_session_id,
-                                )
-                            )
-                        ).scalar_one_or_none()
-                        if prog_row and isinstance(prog_row.last_evaluation_json, dict):
-                            last_eval = prog_row.last_evaluation_json
-                            eval_type = last_eval.get("type")
-                            eval_exam_id = str(last_eval.get("exam_id") or "").strip()
-                            matches_exam = (
-                                not submitted_exam_id
-                                or not eval_exam_id
-                                or submitted_exam_id == eval_exam_id
-                            )
-                            if eval_type in (
-                                "exam",
-                                "welcome_placement",
-                                "step_test",
-                                "step_check",
-                                "practice_quiz",
-                            ) and matches_exam:
-                                metadata_json = {"exam_result": last_eval}
-                except Exception as exc:
-                    logger.debug("Could not attach exam_result metadata to persisted message: %s", exc)
+            try:
+                async with AsyncSessionLocal() as turn_db:
+                    extra_meta = await PluginRegistry.collect_chat_turn_metadata(
+                        turn_db,
+                        pipeline_id=route.pipeline.id,
+                        session_id=persisted_session_id,
+                        raw_user_text=raw_user_text,
+                    )
+                if extra_meta:
+                    metadata_json = dict(extra_meta)
+            except Exception as exc:
+                logger.debug("Could not collect chat turn metadata for persisted message: %s", exc)
 
             if (
                 isinstance(bridge.output_audio, dict)
@@ -652,6 +635,7 @@ async def execute_chat_completions(
                 preview_src = assistant_text.strip() or display_user_text.strip()
                 sess_row.last_message_preview = " ".join(preview_src.split())[:140]
                 sess_row.updated_at = now_asst
+                await prune_session_messages(save_db, persisted_session_id)
                 await save_db.commit()
                 logger.info(
                     "Persisted assistant chat reply for session=%s run=%s (%d chars)",

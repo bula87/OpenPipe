@@ -30,7 +30,7 @@ import {
 } from '../../api/client';
 import { ExamRunner } from '../../components/exam/ExamRunner';
 import { ExamResultCard } from '../../components/exam/ExamResultCard';
-import { MarkdownContent, buildPhraseKey } from '../../components/MarkdownContent';
+import { MarkdownContent } from '../../components/MarkdownContent';
 import {
   EXAM_SUBMISSION_PREFIX,
   buildExamCancelMessage,
@@ -51,52 +51,20 @@ import { useI18n } from '../../i18n';
 import {
   type ChatAudioPayload,
   type ChatMsg,
-  audioPayloadToBlobUrl,
   formatMessageTimestamp,
   parseOpenAISseLine,
 } from './chatUtils';
 import { buildContextualQuickReplies } from './quickReplies';
+import {
+  formatRecordingTimer,
+  loadSessionAutoPlayMode,
+  saveSessionAutoPlayMode,
+  type AudioResponseMode,
+} from './playgroundUtils';
+import { useAudioRecorder } from './useAudioRecorder';
+import { usePlaygroundAudio } from './usePlaygroundAudio';
 
 export { parseOpenAISseLine };
-
-type AudioResponseMode = 'manual' | 'no_autoplay' | 'autoplay';
-const AUTOPLAY_SESSION_STORAGE_KEY = 'openpipe_audio_autoplay_by_session';
-
-function loadSessionAutoPlayMode(sessionId: string | null): AudioResponseMode {
-  if (!sessionId) return 'manual';
-  try {
-    const raw = localStorage.getItem(AUTOPLAY_SESSION_STORAGE_KEY);
-    if (raw) {
-      const map = JSON.parse(raw);
-      const v = map && typeof map === 'object' ? map[sessionId] : undefined;
-      if (v === 'manual' || v === 'no_autoplay' || v === 'autoplay') return v;
-      // Migrate legacy saved modes cleanly
-      if (v === 'off') return 'manual';
-      if (v === 'voice') return 'no_autoplay';
-      if (v === 'always') return 'autoplay';
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return 'manual';
-}
-
-function saveSessionAutoPlayMode(sessionId: string, mode: AudioResponseMode): void {
-  try {
-    const raw = localStorage.getItem(AUTOPLAY_SESSION_STORAGE_KEY);
-    const map = raw ? JSON.parse(raw) : {};
-    const next = map && typeof map === 'object' ? { ...map, [sessionId]: mode } : { [sessionId]: mode };
-    localStorage.setItem(AUTOPLAY_SESSION_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function formatRecordingTimer(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${m}:${s < 10 ? '0' : ''}${s}`;
-}
 
 export const PlaygroundPage: React.FC = () => {
   const { t, locale } = useI18n();
@@ -117,10 +85,6 @@ export const PlaygroundPage: React.FC = () => {
     loadSessionAutoPlayMode(params.get('session') || null),
   );
   const [revealedTsKey, setRevealedTsKey] = useState<string | null>(null);
-  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
-  const [activePhraseKey, setActivePhraseKey] = useState<string | null>(null);
-  const [activePhraseState, setActivePhraseState] = useState<'loading' | 'playing' | null>(null);
-  const [recordingSeconds, setRecordingSeconds] = useState(0);
 
   const [trace, setTrace] = useState<RunTrace | null>(null);
   const [sessionState, setSessionState] = useState<Record<string, any> | null>(null);
@@ -145,19 +109,6 @@ export const PlaygroundPage: React.FC = () => {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const lastSyncedSignatureRef = useRef<string>('');
   const tsTimerRef = useRef<number | null>(null);
-  const recordingCancelledRef = useRef(false);
-  const audioFileInputRef = useRef<HTMLInputElement | null>(null);
-  const phraseAudioCacheRef = useRef<Map<string, ChatAudioPayload>>(new Map());
-  const phraseAudioElRef = useRef<HTMLAudioElement | null>(null);
-  const phraseBlobRevokeRef = useRef<(() => void) | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const recordedChunksRef = useRef<Blob[]>([]);
-  const [recording, setRecording] = useState(false);
-
-  const canRecordAudio =
-    typeof navigator !== 'undefined' &&
-    Boolean(navigator.mediaDevices?.getUserMedia) &&
-    typeof MediaRecorder !== 'undefined';
 
   const activeSession = sessions.find((s) => s.id === activeSessionId) || null;
   const activeModelSlug = activeSession?.model_slug || '';
@@ -242,18 +193,6 @@ export const PlaygroundPage: React.FC = () => {
     el.style.height = `${nextHeight}px`;
     el.style.overflowY = el.scrollHeight > 128 ? 'auto' : 'hidden';
   }, [input]);
-
-  useEffect(() => {
-    if (!recording) {
-      setRecordingSeconds(0);
-      return;
-    }
-    setRecordingSeconds(0);
-    const id = window.setInterval(() => {
-      setRecordingSeconds((s) => s + 1);
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [recording]);
 
   const syncUrlSession = useCallback(
     (sid: string | null) => {
@@ -852,103 +791,29 @@ export const PlaygroundPage: React.FC = () => {
     }
   };
 
-  const stopPhrasePlayback = useCallback(() => {
-    if (phraseAudioElRef.current) {
-      try {
-        phraseAudioElRef.current.pause();
-        phraseAudioElRef.current.src = '';
-      } catch {
-        // ignore audio cleanup error
-      }
-      phraseAudioElRef.current = null;
-    }
-    if (phraseBlobRevokeRef.current) {
-      phraseBlobRevokeRef.current();
-      phraseBlobRevokeRef.current = null;
-    }
-  }, []);
+  const {
+    speakingMsgId,
+    activePhraseKey,
+    activePhraseState,
+    handleSpeakPhrase,
+    handleSpeakMessage,
+  } = usePlaygroundAudio({ activeSessionId, setMessages });
 
-  useEffect(() => () => stopPhrasePlayback(), [stopPhrasePlayback]);
-
-  const handleSpeakPhrase = useCallback(
-    async (text: string, lang: string) => {
-      if (!activeSessionId || !text.trim()) return;
-      const pKey = buildPhraseKey(lang, text);
-      stopPhrasePlayback();
-
-      const playPayload = (audio: ChatAudioPayload) => {
-        const blobInfo = audioPayloadToBlobUrl(audio);
-        if (!blobInfo) {
-          setActivePhraseKey(null);
-          setActivePhraseState(null);
-          return;
-        }
-        phraseBlobRevokeRef.current = blobInfo.revoke;
-        const el = new Audio(blobInfo.url);
-        phraseAudioElRef.current = el;
-        setActivePhraseKey(pKey);
-        setActivePhraseState('playing');
-        const clear = () => {
-          setActivePhraseKey((cur) => (cur === pKey ? null : cur));
-          setActivePhraseState((cur) => (cur === 'playing' ? null : cur));
-          if (phraseBlobRevokeRef.current === blobInfo.revoke) {
-            blobInfo.revoke();
-            phraseBlobRevokeRef.current = null;
-          }
-        };
-        el.onended = clear;
-        el.onerror = clear;
-        el.play().catch(clear);
-      };
-
-      const cached = phraseAudioCacheRef.current.get(pKey);
-      if (cached?.data) {
-        playPayload(cached);
-        return;
-      }
-
-      setActivePhraseKey(pKey);
-      setActivePhraseState('loading');
-      try {
-        const res = await api.post<{ audio: ChatAudioPayload }>(
-          `/api/v1/chat-sessions/${activeSessionId}/speak-phrase`,
-          { text, lang },
-        );
-        const audio = res.data?.audio;
-        if (audio?.data) {
-          phraseAudioCacheRef.current.set(pKey, audio);
-          playPayload(audio);
-        } else {
-          setActivePhraseKey(null);
-          setActivePhraseState(null);
-        }
-      } catch {
-        setActivePhraseKey(null);
-        setActivePhraseState(null);
-      }
-    },
-    [activeSessionId, stopPhrasePlayback],
-  );
-
-  const handleSpeakMessage = async (msgId: string) => {
-    if (!activeSessionId || speakingMsgId) return;
-    setSpeakingMsgId(msgId);
-    try {
-      const res = await api.post<{ audio: ChatAudioPayload }>(
-        `/api/v1/chat-sessions/${activeSessionId}/messages/${msgId}/speak`,
-      );
-      const audio = res.data?.audio;
-      if (audio?.data) {
-        setMessages((prev) =>
-          prev.map((m) => (m.id === msgId ? { ...m, audio, autoPlayAudio: true } : m)),
-        );
-      }
-    } catch {
-      // ignore transient error
-    } finally {
-      setSpeakingMsgId(null);
-    }
-  };
+  const {
+    canRecordAudio,
+    recording,
+    recordingSeconds,
+    audioFileInputRef,
+    handleCancelRecording,
+    handleToggleRecording,
+    handleAudioFilePicked,
+  } = useAudioRecorder({
+    canStart: Boolean(activeSessionId && activeModelSlug),
+    busy: sending,
+    input,
+    setInput,
+    onAudioTurn: (note, displayText, audio) => dispatchTurn(note, displayText, audio),
+  });
 
   const handleFillQuickReply = useCallback((fillText: string) => {
     setInput(fillText);
@@ -974,80 +839,6 @@ export const PlaygroundPage: React.FC = () => {
     const text = input.trim();
     setInput('');
     await dispatchTurn(text);
-  };
-
-  const blobToBase64 = (blob: Blob): Promise<string> =>
-    new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const res = String(reader.result || '');
-        const idx = res.indexOf(',');
-        resolve(idx >= 0 ? res.slice(idx + 1) : res);
-      };
-      reader.onerror = () => reject(new Error('Failed to read audio'));
-      reader.readAsDataURL(blob);
-    });
-
-  const handleCancelRecording = () => {
-    if (!recording || !mediaRecorderRef.current) return;
-    recordingCancelledRef.current = true;
-    mediaRecorderRef.current.stop();
-    setRecording(false);
-  };
-
-  const handleToggleRecording = async () => {
-    if (recording && mediaRecorderRef.current) {
-      recordingCancelledRef.current = false;
-      mediaRecorderRef.current.stop();
-      setRecording(false);
-      return;
-    }
-    if (!canRecordAudio || !activeSessionId || !activeModelSlug || sending) return;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : MediaRecorder.isTypeSupported('audio/webm')
-        ? 'audio/webm'
-        : '';
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-      recordedChunksRef.current = [];
-      recordingCancelledRef.current = false;
-      recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) recordedChunksRef.current.push(ev.data);
-      };
-      recorder.onstop = async () => {
-        stream.getTracks().forEach((tr) => tr.stop());
-        if (recordingCancelledRef.current) {
-          recordingCancelledRef.current = false;
-          recordedChunksRef.current = [];
-          return;
-        }
-        const blob = new Blob(recordedChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
-        if (blob.size < 100) return;
-        const b64 = await blobToBase64(blob);
-        const fmt = (recorder.mimeType || '').includes('ogg') ? 'ogg' : 'webm';
-        const note = input.trim();
-        setInput('');
-        await dispatchTurn(note, note ? `🎤 ${note}` : '🎤 Voice message', { data: b64, format: fmt });
-      };
-      mediaRecorderRef.current = recorder;
-      recorder.start();
-      setRecording(true);
-    } catch {
-      setRecording(false);
-    }
-  };
-
-  const handleAudioFilePicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !activeSessionId || !activeModelSlug || sending) return;
-    const b64 = await blobToBase64(file);
-    const ext = file.name.split('.').pop()?.toLowerCase() || 'wav';
-    const note = input.trim();
-    setInput('');
-    await dispatchTurn(note, note ? `🎤 ${file.name} — ${note}` : `🎤 ${file.name}`, { data: b64, format: ext });
   };
 
   const handleSaveUserSettings = async (nextSettings: Record<string, any>) => {

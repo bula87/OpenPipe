@@ -8,9 +8,8 @@ Features:
 - Per-consumer stream-aware tee: streaming consumers (e.g. OpenAI API Output)
   receive live token generators while parallel batch sinks (Working Memory
   updater, Session State updater, LTM Extractor) drain concurrently.
-- Multi-edge fan-in join (`context_merge`) keyed by edge ID.
-- Primary + Failover provider config injection for `universal_llm` and
-  `universal_embedding`.
+- Role-based gateway ingress/egress, join nodes (`join` role + `merge_messages`),
+  stage reporting from node manifest `ui_stage`, and capability-provider injection.
 - Full RunTrace instrumentation for Playground & Runs inspection.
 """
 from __future__ import annotations
@@ -25,6 +24,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from sqlalchemy import delete, select
 
+from app.core.events import stream_event_bus
 from app.core.protocol import (
     PayloadFormat,
     PipelineMessage,
@@ -50,20 +50,6 @@ class _Sentinel:
 _SENTINEL = _Sentinel()
 _TERMINATE_BRANCH_CONTEXT_KEY = "__terminate_branch__"
 
-_STAGE_BY_NODE_TYPE: Dict[str, str] = {
-    "universal_stt": "transcribing",
-    "working_memory": "preparing",
-    "rag_retrieval": "preparing",
-    "ltm_retrieval": "preparing",
-    "session_state": "preparing",
-    "progression_tracker": "preparing",
-    "user_settings": "preparing",
-    "intent_extractor": "preparing",
-    "query_rewriter": "preparing",
-    "universal_llm": "thinking",
-    # Note: universal_tts emits "synthesizing" itself only when TTS actually runs
-    # (after LLM streaming finishes, and never when TTS is skipped in manual mode).
-}
 _POST_LLM_PORTS = {"updater_input", "update_input"}
 
 
@@ -197,7 +183,7 @@ class PipelineEngine:
     def _is_join_node(node_type: str | None) -> bool:
         if not node_type:
             return False
-        if node_type == "context_merge":
+        if PluginRegistry.node_has_role(node_type, "join"):
             return True
         plugin_cls = PluginRegistry.get_plugin_for_node(node_type)
         join_ids = getattr(plugin_cls, "JOIN_NODE_TYPE_IDS", None) if plugin_cls else None
@@ -218,8 +204,6 @@ class PipelineEngine:
         incoming = [e for e in self.edges if e.get("target") == node_id]
 
         if self._is_join_node(node_type) and len(incoming) >= 2:
-            from app.plugins.utilities.context_merge.plugin import merge_messages
-
             edge_key = self._join_edge_key(edge, fallback_port=input_port_id)
             expected_keys = [self._join_edge_key(e) for e in incoming]
             expected_set = set(expected_keys)
@@ -232,7 +216,8 @@ class PipelineEngine:
                     return
                 msgs = [bucket[k] for k in expected_keys if k in bucket]
                 self._join_buffers.pop(node_id, None)
-                message = merge_messages(msgs)
+                join_cls = PluginRegistry.get_plugin_for_node(str(node_type))
+                message = join_cls.merge_messages(msgs) if join_cls is not None else msgs[0]
                 input_port_id = None
 
         await self._execute_node(
@@ -287,12 +272,7 @@ class PipelineEngine:
         plugin_cls = None
 
         provider_instance_id = node_payload.get("provider_instance_id")
-        if provider_instance_id and node_type in (
-            "universal_llm",
-            "universal_embedding",
-            "universal_stt",
-            "universal_tts",
-        ):
+        if provider_instance_id and PluginRegistry.node_has_role(str(node_type), "provider_capability"):
             provider_record, base_provider_cfg = await self._load_provider_config(str(provider_instance_id))
             if provider_record is not None:
                 plugin_cls = PluginRegistry.get_plugin_by_subtype(
@@ -307,8 +287,9 @@ class PipelineEngine:
         if plugin_cls is None:
             plugin_cls = PluginRegistry.get_plugin_for_node(node_type)
         if plugin_cls is None:
-            logger.error("Node type %r not found in PluginRegistry", node_type)
-            return
+            message_text = f"Node type '{node_type}' is unavailable (its plugin may have been removed)."
+            logger.error("%s (node %s)", message_text, node_id)
+            raise RuntimeError(message_text)
 
         merged_config: Dict[str, Any] = dict(base_provider_cfg)
         for k, v in node_payload.items():
@@ -325,13 +306,10 @@ class PipelineEngine:
 
         # Emit real-time stage progress to Studio Web UI (no-op for external OpenAI API clients)
         req_id = str((message.context or {}).get("request_id") or "")
-        stage_name = _STAGE_BY_NODE_TYPE.get(node_type)
+        node_manifest = PluginRegistry.get_node_manifest(str(node_type))
+        stage_name = node_manifest.ui_stage if node_manifest is not None else None
         if req_id and stage_name and input_port_id not in _POST_LLM_PORTS:
-            from app.plugins.endpoints.openai_api.plugin import OpenAIApiPlugin
-
-            bridge = OpenAIApiPlugin.get_bridge(req_id)
-            if bridge is not None:
-                await bridge.push_stage(stage_name)
+            await stream_event_bus.emit_stage(req_id, str(stage_name))
 
         t0 = time.perf_counter()
         port_results: Dict[Optional[str], PipelineMessage]

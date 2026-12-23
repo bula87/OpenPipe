@@ -54,6 +54,23 @@ class TextInjectPlugin(BasePlugin):
             ],
         )
 
+    @classmethod
+    def validate_node_config(
+        cls,
+        node_type_id: str,
+        config: dict,
+        context: dict,
+    ) -> list:
+        if node_type_id == "text_inject":
+            cfg = config or {}
+            if not str(cfg.get("message_text") or "").strip() and not str(cfg.get("message_variants") or "").strip():
+                return [{
+                    "code": "EMPTY_TEXT_INJECT",
+                    "severity": "warning",
+                    "message": "Text Inject has both Message Text and Random Variants empty.",
+                }]
+        return []
+
     async def execute_node(
         self,
         node_type_id: str,

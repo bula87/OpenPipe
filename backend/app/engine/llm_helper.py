@@ -48,11 +48,13 @@ async def call_llm_batch(
             last_error = f"Provider {pid} not found"
             continue
 
-        plugin_cls = PluginRegistry.get_plugin_by_subtype(provider.plugin_type, provider.plugin_subtype)
+        plugin_cls = PluginRegistry.get_provider_plugin(provider.plugin_type, provider.plugin_subtype)
         if plugin_cls is None:
-            plugin_cls = PluginRegistry.get_plugin_for_node("universal_llm")
-        if plugin_cls is None:
-            last_error = "No LLM plugin registered"
+            last_error = f"No provider plugin registered for capability '{provider.plugin_type}'"
+            continue
+        node_type = PluginRegistry.get_plugin_node_type(plugin_cls)
+        if not node_type:
+            last_error = f"Provider plugin {plugin_cls.__name__} declares no node type"
             continue
 
         cfg = dict(provider.config or {})
@@ -85,7 +87,7 @@ async def call_llm_batch(
             },
         )
         try:
-            result = await plugin_cls().execute_node("universal_llm", cfg, "text_input", msg)
+            result = await plugin_cls().execute_node(node_type, cfg, "text_input", msg)
             if isinstance(result, PipelineMessage):
                 ctx = result.context or {}
                 text = str(result.data or "").strip()

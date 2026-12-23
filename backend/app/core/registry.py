@@ -1,4 +1,4 @@
-"""Drop-in Plugin Registry with auto-discovery and blueprint deduplication."""
+"""Drop-in Plugin Registry with auto-discovery and capability routing."""
 from __future__ import annotations
 
 import asyncio
@@ -23,12 +23,16 @@ from app.schemas.plugin import (
 
 logger = logging.getLogger(__name__)
 
+VALID_ROUTER_AUTH = ("admin", "api_key", "public")
+
 
 class PluginRegistry:
     _plugins: Dict[str, Type[BasePlugin]] = {}
     _manifests: Dict[str, PluginManifest] = {}
     _routers: Dict[str, Any] = {}
+    _router_auth: Dict[str, str] = {}
     _models: Dict[str, List[type]] = {}
+    _templates: Dict[str, List[Dict[str, Any]]] = {}
     _discovered_packages: Dict[str, str] = {}
 
     @classmethod
@@ -36,12 +40,17 @@ class PluginRegistry:
         cls._plugins.clear()
         cls._manifests.clear()
         cls._routers.clear()
+        cls._router_auth.clear()
         cls._models.clear()
+        cls._templates.clear()
         cls._discovered_packages.clear()
 
     @classmethod
     def discover_plugins(cls) -> None:
         import app.plugins
+
+        # Discovery is idempotent: repeated calls rebuild clean state instead of duplicating entries.
+        cls.reset()
 
         def walk_packages(path, prefix):
             for _, modname, ispkg in pkgutil.iter_modules(path, prefix):
@@ -58,10 +67,11 @@ class PluginRegistry:
         walk_packages(app.plugins.__path__, "app.plugins.")
         cls._collect_manifests()
         logger.info(
-            "OpenPipe PluginRegistry discovered %d plugin(s), %d router(s), %d model(s)",
+            "OpenPipe PluginRegistry discovered %d plugin(s), %d router(s), %d model(s), %d template(s)",
             len(cls._plugins),
             len(cls._routers),
             sum(len(m) for m in cls._models.values()),
+            sum(len(t) for t in cls._templates.values()),
         )
 
     @classmethod
@@ -80,6 +90,15 @@ class PluginRegistry:
             if router is not None:
                 key = cls._infer_plugin_id(package_name) or package_name.split(".")[-1]
                 cls._routers[key] = router
+                auth = str(getattr(router_mod, "ROUTER_AUTH", "admin") or "admin").strip().lower()
+                if auth not in VALID_ROUTER_AUTH:
+                    logger.warning(
+                        "Router in %s declared invalid ROUTER_AUTH=%r; defaulting to admin",
+                        package_name,
+                        auth,
+                    )
+                    auth = "admin"
+                cls._router_auth[key] = auth
         except ImportError:
             pass
         except Exception as exc:
@@ -100,6 +119,17 @@ class PluginRegistry:
             pass
         except Exception as exc:
             logger.warning("Error loading models.py from %s: %s", package_name, exc, exc_info=True)
+
+        try:
+            templates_mod = importlib.import_module(f"{package_name}.templates")
+            templates = getattr(templates_mod, "TEMPLATES", None)
+            if isinstance(templates, list) and templates:
+                key = cls._infer_plugin_id(package_name) or package_name.split(".")[-1]
+                cls._templates[key] = list(cls._templates.get(key, [])) + templates
+        except ImportError:
+            pass
+        except Exception as exc:
+            logger.warning("Error loading templates.py from %s: %s", package_name, exc, exc_info=True)
 
     @classmethod
     def _register_module_classes(cls, module) -> None:
@@ -201,12 +231,17 @@ class PluginRegistry:
     def register_routers(cls, app: FastAPI, admin_dependencies: Optional[List[Any]] = None) -> None:
         for pid, router in cls._routers.items():
             prefix = getattr(router, "prefix", "") or ""
-            # Only the OpenAI-compatible /v1/* gateway uses API key auth; all /api/v1/* plugin routers require admin auth
-            if admin_dependencies and not prefix.startswith("/v1"):
+            auth = cls._router_auth.get(pid, "admin")
+            if auth == "public":
+                app.include_router(router)
+            elif auth == "api_key":
+                # Gateway routers enforce their own API key auth internally.
+                app.include_router(router)
+            elif admin_dependencies:
                 app.include_router(router, dependencies=admin_dependencies)
             else:
                 app.include_router(router)
-            logger.info("Auto-registered router for plugin: %s (prefix=%s)", pid, prefix or "/")
+            logger.info("Auto-registered router for plugin %s (prefix=%s, auth=%s)", pid, prefix or "/", auth)
 
     @classmethod
     def get_plugin(cls, plugin_id: str) -> Optional[Type[BasePlugin]]:
@@ -244,6 +279,14 @@ class PluginRegistry:
         return None
 
     @classmethod
+    def get_default_provider_subtype(cls, plugin_type: str) -> Optional[str]:
+        """Return a provider plugin_id whose manifest capability matches `plugin_type`."""
+        for pid, manifest in cls._manifests.items():
+            if manifest.plugin_category == "provider" and manifest.capability == plugin_type:
+                return pid
+        return None
+
+    @classmethod
     def get_node_manifest(cls, node_type_id: str) -> Optional[NodeManifest]:
         for manifest in cls._manifests.values():
             for node in manifest.provided_nodes:
@@ -252,6 +295,174 @@ class PluginRegistry:
             if manifest.capability_node_blueprint and manifest.capability_node_blueprint.node_type_id == node_type_id:
                 return manifest.capability_node_blueprint
         return None
+
+    @classmethod
+    def nodes_with_role(cls, role: str) -> List[str]:
+        out: List[str] = []
+        for manifest in cls._manifests.values():
+            for node in manifest.provided_nodes:
+                if role in node.roles and node.node_type_id not in out:
+                    out.append(node.node_type_id)
+            bp = manifest.capability_node_blueprint
+            if bp is not None and role in bp.roles and bp.node_type_id not in out:
+                out.append(bp.node_type_id)
+        return out
+
+    @classmethod
+    def node_has_role(cls, node_type_id: str, role: str) -> bool:
+        manifest = cls.get_node_manifest(node_type_id)
+        return bool(manifest and role in manifest.roles)
+
+    @classmethod
+    def find_dag_nodes_by_role(cls, dag_json: Optional[Dict[str, Any]], role: str) -> List[Dict[str, Any]]:
+        nodes = (dag_json or {}).get("nodes") or [] if isinstance(dag_json, dict) else []
+        return [
+            n
+            for n in nodes
+            if isinstance(n, dict) and cls.node_has_role(str((n.get("data") or {}).get("plugin_type") or ""), role)
+        ]
+
+    @classmethod
+    def get_capability(cls, name: str) -> Any:
+        """Return the first capability object provided by any discovered plugin."""
+        for pcls in cls._plugins.values():
+            try:
+                cap = pcls.get_capability(name)
+            except Exception as exc:
+                logger.warning("Plugin %s get_capability(%s) failed: %s", pcls.__name__, name, exc)
+                continue
+            if cap is not None:
+                return cap
+        return None
+
+    @classmethod
+    def get_provider_plugin(cls, plugin_type: str, plugin_subtype: Optional[str] = None) -> Optional[Type[BasePlugin]]:
+        """Resolve the provider plugin class for a stored provider instance.
+
+        Prefers the subtype match, then falls back to the first provider plugin declaring
+        the requested capability type (so removing a concrete provider plugin does not
+        break unrelated provider instances using a compatible implementation).
+        """
+        pcls = cls.get_plugin_by_subtype(plugin_type, plugin_subtype) if plugin_subtype else None
+        if pcls is not None:
+            return pcls
+        for pid, manifest in cls._manifests.items():
+            if manifest.plugin_category == "provider" and manifest.capability == plugin_type:
+                candidate = cls._plugins.get(pid)
+                if candidate is not None:
+                    return candidate
+        return None
+
+    @classmethod
+    def get_plugin_node_type(cls, pcls: Type[BasePlugin]) -> Optional[str]:
+        """Return the primary node type id provided by a plugin class (capability blueprint first)."""
+        for pid, manifest in cls._manifests.items():
+            if cls._plugins.get(pid) is not pcls:
+                continue
+            if manifest.capability_node_blueprint is not None:
+                return manifest.capability_node_blueprint.node_type_id
+            if manifest.provided_nodes:
+                return manifest.provided_nodes[0].node_type_id
+            return None
+        return None
+
+    @classmethod
+    def get_provider_capability(cls, plugin_type: str, plugin_subtype: str, name: str) -> Any:
+        """Resolve a capability from the provider plugin matching a stored provider instance."""
+        pcls = cls.get_provider_plugin(plugin_type, plugin_subtype)
+        if pcls is None:
+            return None
+        try:
+            return pcls.get_capability(name)
+        except Exception as exc:
+            logger.warning("Provider %s get_capability(%s) failed: %s", pcls.__name__, name, exc)
+            return None
+
+    @classmethod
+    def role_label(cls, role: str, fallback: str = "") -> str:
+        """Human-readable name of the node type declaring `role` (or fallback label)."""
+        for manifest in cls._manifests.values():
+            for node in manifest.provided_nodes:
+                if role in node.roles:
+                    return node.name
+            bp = manifest.capability_node_blueprint
+            if bp is not None and role in bp.roles:
+                return bp.name
+        return fallback
+
+    @classmethod
+    def collect_dag_static_context(cls, dag_json: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """Merge static llm_context contributions from nodes present in a pipeline DAG.
+
+        Used for on-demand Studio actions (e.g. Listen) that need pipeline constants without
+        executing the pipeline. Plugins contribute via `BasePlugin.get_static_context(config)`.
+        """
+        out: Dict[str, Any] = {}
+        nodes = (dag_json or {}).get("nodes") or [] if isinstance(dag_json, dict) else []
+        for node in nodes:
+            if not isinstance(node, dict):
+                continue
+            data = node.get("data") or {}
+            node_type = str(data.get("plugin_type") or "")
+            if not node_type:
+                continue
+            pcls = cls.get_plugin_for_node(node_type)
+            if pcls is None:
+                continue
+            try:
+                contrib = pcls.get_static_context(data) or {}
+            except Exception as exc:
+                logger.debug("Static context hook failed for node %s: %s", node_type, exc)
+                continue
+            if not isinstance(contrib, dict):
+                continue
+            for key, val in contrib.items():
+                if key == "system_variables" and isinstance(val, dict) and isinstance(out.get(key), dict):
+                    out[key].update(val)
+                elif key not in out or out[key] in (None, "", {}, []):
+                    out[key] = val
+        return out
+
+    @classmethod
+    def get_capabilities(cls, name: str) -> List[Any]:
+        out: List[Any] = []
+        for pcls in cls._plugins.values():
+            try:
+                cap = pcls.get_capability(name)
+            except Exception as exc:
+                logger.warning("Plugin %s get_capability(%s) failed: %s", pcls.__name__, name, exc)
+                continue
+            if cap is not None:
+                out.append(cap)
+        return out
+
+    @classmethod
+    def get_templates(cls) -> List[Dict[str, Any]]:
+        """Aggregate plugin-contributed starter templates, hiding ones with missing node types."""
+        import copy
+
+        out: List[Dict[str, Any]] = []
+        seen: set[str] = set()
+        for pid in sorted(cls._templates.keys()):
+            for tpl in cls._templates[pid]:
+                if not isinstance(tpl, dict) or not tpl.get("id"):
+                    continue
+                tid = str(tpl["id"])
+                if tid in seen:
+                    continue
+                dag = tpl.get("dag_json") or {}
+                node_types = {
+                    str((n.get("data") or {}).get("plugin_type") or "")
+                    for n in (dag.get("nodes") or [])
+                    if isinstance(n, dict)
+                }
+                missing = sorted(nt for nt in node_types if nt and cls.get_node_manifest(nt) is None)
+                if missing:
+                    logger.info("Hiding template '%s' (missing node types: %s)", tid, ", ".join(missing))
+                    continue
+                seen.add(tid)
+                out.append(copy.deepcopy(tpl))
+        return out
 
     @classmethod
     async def run_app_startup_hooks(cls, ctx: PluginStartupContext) -> None:
@@ -307,3 +518,44 @@ class PluginRegistry:
             except Exception as exc:
                 logger.warning("Plugin %s get_session_metadata failed (non-fatal): %s", pid, exc)
         return merged
+
+    @classmethod
+    async def collect_chat_turn_metadata(
+        cls,
+        db: Any,
+        *,
+        pipeline_id: str,
+        session_id: str,
+        raw_user_text: str,
+    ) -> Dict[str, Any]:
+        """Collect optional metadata (e.g. exam_result) for a persisted Studio assistant message."""
+        merged: Dict[str, Any] = {}
+        for pid, pcls in cls._plugins.items():
+            try:
+                extra = await pcls.collect_chat_turn_metadata(
+                    db,
+                    pipeline_id=pipeline_id,
+                    session_id=session_id,
+                    raw_user_text=raw_user_text,
+                )
+                if extra:
+                    merged.update(extra)
+            except Exception as exc:
+                logger.debug("Plugin %s collect_chat_turn_metadata failed (non-fatal): %s", pid, exc)
+        return merged
+
+    @classmethod
+    def validate_node_config(
+        cls,
+        node_type_id: str,
+        config: Dict[str, Any],
+        context: Dict[str, Any],
+    ) -> List[Dict[str, Any]]:
+        pcls = cls.get_plugin_for_node(node_type_id)
+        if pcls is None:
+            return []
+        try:
+            return list(pcls.validate_node_config(node_type_id, config, context) or [])
+        except Exception as exc:
+            logger.warning("Plugin %s validate_node_config failed: %s", pcls.__name__, exc)
+            return []

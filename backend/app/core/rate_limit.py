@@ -129,13 +129,17 @@ def get_client_ip(request: Request) -> str:
     """Best-effort client IP.
 
     `X-Forwarded-For` is deliberately NOT trusted: its left-most entry is attacker-controlled.
-    The bundled Nginx overwrites `X-Real-IP` with the real TCP peer address, so that is the only
-    forwarded header honoured. If you run behind another proxy/CDN, configure Nginx `real_ip`
-    (see docs/deployment.md) so `$remote_addr` is the true client.
+    `X-Real-IP` is honored only when the direct TCP peer is a configured trusted reverse proxy
+    (`OPENPIPE_TRUSTED_PROXIES`), so direct clients cannot spoof their IP for rate limiting.
+    The bundled Nginx overwrites `X-Real-IP` with the real TCP peer address.
     """
-    xri = (request.headers.get("x-real-ip") or "").strip()
-    if xri:
-        return xri
-    if request.client and request.client.host:
-        return request.client.host
+    peer = request.client.host if request.client else ""
+    from app.core.security import is_trusted_proxy_address
+
+    if is_trusted_proxy_address(peer):
+        xri = (request.headers.get("x-real-ip") or "").strip()
+        if xri:
+            return xri
+    if peer:
+        return peer
     return "unknown"
