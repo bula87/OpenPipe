@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-
 TEMPLATES: List[Dict[str, Any]] = [{'id': 'voice_assistant',
   'name': 'Voice Assistant (DIY Alexa: STT → LLM → TTS)',
   'description': 'Full end-to-end audio pipeline: transcribes incoming voice via AIVoice/Whisper STT, keeps '

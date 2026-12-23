@@ -189,12 +189,8 @@ def test_removing_a_plugin_folder_hides_templates_and_breaks_validation_cleanly(
         # Simulate deleting the endpoint plugin folder that owns the gateway ingress/egress nodes.
         endpoint_id = "openai_api_endpoint"
         assert endpoint_id in PluginRegistry._plugins
-        endpoint_cls = PluginRegistry._plugins.pop(endpoint_id)
+        PluginRegistry._plugins.pop(endpoint_id)
         PluginRegistry._manifests.pop(endpoint_id, None)
-        # Rebuild node-type lookups from remaining plugins' manifests.
-        for pid, pcls in list(PluginRegistry._plugins.items()):
-            for node in pcls.get_manifest().provided_nodes:
-                PluginRegistry._manifests.pop(node.node_type_id, None)
         # Remove gateway templates by dropping the endpoint-contributing plugin's templates.
         # (Templates are keyed by plugin id; simulate the plugin's templates.py disappearing.)
         for key in list(PluginRegistry._templates.keys()):
@@ -237,10 +233,17 @@ def test_removing_a_plugin_folder_hides_templates_and_breaks_validation_cleanly(
         with pytest.raises(RuntimeError, match="unavailable"):
             asyncio.run(engine.execute("n_removed", PipelineMessage(session_id="s", source_node_id="n_removed", data="hi")))
     finally:
-        PluginRegistry._plugins.clear(); PluginRegistry._plugins.update(snapshot["_plugins"])
-        PluginRegistry._manifests.clear(); PluginRegistry._manifests.update(snapshot["_manifests"])
-        PluginRegistry._routers.clear(); PluginRegistry._routers.update(snapshot["_routers"])
-        PluginRegistry._router_auth.clear(); PluginRegistry._router_auth.update(snapshot["_router_auth"])
-        PluginRegistry._models.clear(); PluginRegistry._models.update(snapshot["_models"])
-        PluginRegistry._templates.clear(); PluginRegistry._templates.update(snapshot["_templates"])
-        PluginRegistry._discovered_packages.clear(); PluginRegistry._discovered_packages.update(snapshot["_discovered_packages"])
+        PluginRegistry._plugins.clear()
+        PluginRegistry._plugins.update(snapshot["_plugins"])
+        PluginRegistry._manifests.clear()
+        PluginRegistry._manifests.update(snapshot["_manifests"])
+        PluginRegistry._routers.clear()
+        PluginRegistry._routers.update(snapshot["_routers"])
+        PluginRegistry._router_auth.clear()
+        PluginRegistry._router_auth.update(snapshot["_router_auth"])
+        PluginRegistry._models.clear()
+        PluginRegistry._models.update(snapshot["_models"])
+        PluginRegistry._templates.clear()
+        PluginRegistry._templates.update(snapshot["_templates"])
+        PluginRegistry._discovered_packages.clear()
+        PluginRegistry._discovered_packages.update(snapshot["_discovered_packages"])

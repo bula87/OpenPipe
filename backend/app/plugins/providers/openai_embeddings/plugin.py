@@ -10,11 +10,11 @@ import httpx
 
 from app.core.contracts import CAP_EMBEDDING
 from app.core.outbound_http import make_safe_async_client
+from app.core.protocol import PayloadFormat, PipelineMessage, StreamType, extract_text_data
 from app.core.provider_http import (
     fetch_models_from_upstream,
     format_http_error_detail,
 )
-from app.core.protocol import PayloadFormat, PipelineMessage, StreamType, extract_text_data
 from app.core.security import decrypt_secret, validate_outbound_url
 from app.plugins.base import BasePlugin
 from app.schemas.plugin import IOPortDecl, NodeManifest, PluginManifest

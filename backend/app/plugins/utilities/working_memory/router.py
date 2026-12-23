@@ -31,6 +31,11 @@ def _resolve_clear_key(body: ClearRequest) -> Optional[str]:
     return None
 
 
+def _escape_like_prefix(prefix: str) -> str:
+    """Escape LIKE wildcards so a pipeline_id/prefix cannot match unrelated session keys."""
+    return prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 @router.get("")
 async def get_working_memory(
     pipeline_id: str = Query(...),

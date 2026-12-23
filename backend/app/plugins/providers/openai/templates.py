@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-
 TEMPLATES: List[Dict[str, Any]] = [{'id': 'simple_role',
   'name': 'Simple Role Assistant',
   'description': 'Minimal Role/Persona + LLM + OpenAI API Input/Output.',

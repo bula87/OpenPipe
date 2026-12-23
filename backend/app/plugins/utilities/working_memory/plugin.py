@@ -43,11 +43,6 @@ def _remember_prompt(bucket: str, text: str) -> None:
         _pending_user_prompt.popitem(last=False)
 
 
-def _escape_like_prefix(prefix: str) -> str:
-    """Escape LIKE wildcards so a pipeline_id/prefix cannot match unrelated session keys."""
-    return prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
 def _resolve_bucket_key(message: PipelineMessage, config: dict) -> str:
     explicit = str(config.get("session_key") or "").strip()
     if explicit:

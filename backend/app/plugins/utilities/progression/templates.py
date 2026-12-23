@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-
 TEMPLATES: List[Dict[str, Any]] = [{'id': 'spanish_teacher',
   'name': 'Spanish Teacher (Audio + CEFR Full Showcase)',
   'description': 'Complete audio-capable multi-stage tutor: Universal STT (voice & text), Input Guardrail, '

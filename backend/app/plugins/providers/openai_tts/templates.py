@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-
 TEMPLATES: List[Dict[str, Any]] = [{'id': 'audio_tts_endpoint',
   'name': 'Text-to-Speech Gateway (Home Assistant / Piper)',
   'description': 'Standalone TTS pipeline exposed on /v1/audio/speech with API key auth, markdown stripping, '

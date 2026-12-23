@@ -7,7 +7,7 @@ missing columns/indexes to pre-existing tables without a migration framework.
 from __future__ import annotations
 
 import logging
-from typing import Any, Iterable, Tuple
+from typing import Iterable, Tuple
 
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import text

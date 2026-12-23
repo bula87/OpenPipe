@@ -8,10 +8,8 @@ from fastapi import APIRouter, Body, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.provider_http import (
-    extract_model_ids as _extract_model_ids,
-    fetch_models_from_upstream,
-)
+from app.core.provider_http import extract_model_ids as _extract_model_ids  # noqa: F401
+from app.core.provider_http import fetch_models_from_upstream
 from app.core.registry import PluginRegistry
 from app.core.security import decrypt_secret, encrypt_secret
 from app.database import get_async_db

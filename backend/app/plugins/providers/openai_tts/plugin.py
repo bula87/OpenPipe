@@ -17,16 +17,16 @@ import httpx
 from app.core.contracts import CAP_STUDIO_TTS
 from app.core.events import stream_event_bus
 from app.core.outbound_http import make_safe_async_client
-from app.core.provider_http import (
-    fetch_models_from_upstream,
-    format_http_error_detail,
-)
 from app.core.protocol import (
     PayloadFormat,
     PipelineMessage,
     StreamType,
     extract_text_data,
     is_pipeline_error_text,
+)
+from app.core.provider_http import (
+    fetch_models_from_upstream,
+    format_http_error_detail,
 )
 from app.core.security import decrypt_secret, validate_outbound_url
 from app.core.text import strip_markdown_for_speech

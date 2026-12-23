@@ -16,12 +16,12 @@ import httpx
 from app.core.events import stream_event_bus
 from app.core.llm_context import merge_llm_context
 from app.core.outbound_http import make_safe_async_client
+from app.core.protocol import PayloadFormat, PipelineMessage, StreamType, extract_text_data
 from app.core.provider_http import (
     fetch_models_from_upstream,
     format_http_error_detail,
     make_tiny_silence_wav,
 )
-from app.core.protocol import PayloadFormat, PipelineMessage, StreamType, extract_text_data
 from app.core.security import decrypt_secret, validate_outbound_url
 from app.core.trace import get_current_trace
 from app.engine.concurrency import provider_gate

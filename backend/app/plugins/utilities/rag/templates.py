@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-
 TEMPLATES: List[Dict[str, Any]] = [{'id': 'rag_specialist',
   'name': 'RAG Knowledge Specialist',
   'description': 'Working Memory + Query Rewriter + Knowledge Base Search + Primary/Failover LLM.',
